@@ -6,8 +6,8 @@ export function startNotificationWorker(
   jobs: Pool,
   port: NotificationPort,
   config: { masterKey: string; publicUrl: string },
+  service = new NotificationService(tenant, port, config),
 ) {
-  const service = new NotificationService(tenant, port, config);
   const pending = new Set<Promise<void>>();
   let ticking = false;
   const timer = setInterval(() => {

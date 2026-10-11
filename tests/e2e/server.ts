@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { randomUUID, createHmac } from "node:crypto";
 import { Pool } from "pg";
 import { buildApp } from "../../apps/api/src/app.js";
+import { renewSetupToken } from "../../apps/api/src/cli/setup.js";
 import { attachmentDatabase } from "../fixtures/attachment-database.js";
 import { memberFixture } from "../../packages/test-support/src/fixtures.js";
 import { WorkspacesService } from "../../packages/domain/src/workspaces/service.js";
@@ -26,6 +27,10 @@ await chmod(c.storagePath, 0o700);
 await database.start();
 const owner = await memberFixture("owner", undefined, c),
   pool = new Pool({ connectionString: c.tenantUrl });
+await database.root.query(
+  "INSERT INTO installation(id,claim,owner_id,workspace_id)VALUES(1,$1,$2,$3)",
+  [randomUUID(), owner.actor.userId, owner.actor.workspaceId],
+);
 const site = await new WorkspacesService(pool).createSite(owner.actor, {
   name: "Browser test",
   origin: "http://localhost:6433",
@@ -96,6 +101,40 @@ const attachmentWorker = startAttachmentWorker(
   createStorage(c),
 );
 const website = createServer((req, res) => {
+  if (
+    req.method === "POST" &&
+    ["/setup-test/reset", "/setup-test/expire", "/setup-test/restore"].includes(
+      req.url ?? "",
+    )
+  ) {
+    void (async () => {
+      await database.root.query("DELETE FROM installation WHERE id=1");
+      if (req.url === "/setup-test/restore") {
+        await database.root.query(
+          "INSERT INTO installation(id,claim,owner_id,workspace_id)VALUES(1,$1,$2,$3)",
+          [randomUUID(), owner.actor.userId, owner.actor.workspaceId],
+        );
+      } else {
+        await renewSetupToken(database.auth, c.setupToken);
+        if (req.url === "/setup-test/expire")
+          await database.root.query(
+            "UPDATE setup_bootstrap SET expires_at=now()-interval '1 second' WHERE id=1",
+          );
+      }
+      res.setHeader("Content-Type", "application/json");
+      res.end(
+        JSON.stringify({
+          ok: true,
+          setup_token:
+            req.url === "/setup-test/reset" ? c.setupToken : undefined,
+        }),
+      );
+    })().catch(() => {
+      res.statusCode = 500;
+      res.end("Fixture failed");
+    });
+    return;
+  }
   res.setHeader(
     "Content-Type",
     req.url === "/fixture" ? "application/json" : "text/html; charset=utf-8",

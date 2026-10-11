@@ -95,6 +95,11 @@ const en = {
   name: "Your name",
   workspace: "Workspace name",
   token: "Setup token",
+  setupExpires: "The one-use setup token expires at {{time}}.",
+  setupExpired:
+    "The setup token has expired. Ask your server administrator to issue a new token.",
+  setupNoMail:
+    "Email delivery is unavailable. Invitations and password reset require configured email delivery.",
   create: "Create workspace",
   empty: "Your inbox is ready",
   emptyHint:
@@ -247,6 +252,11 @@ const ru = {
   name: "Ваше имя",
   workspace: "Название команды",
   token: "Токен установки",
+  setupExpires: "Одноразовый токен установки действует до {{time}}.",
+  setupExpired:
+    "Токен установки истёк. Попросите администратора сервера выдать новый токен.",
+  setupNoMail:
+    "Отправка почты недоступна. Для приглашений и восстановления пароля нужно настроить почту.",
   create: "Создать команду",
   empty: "Входящие готовы к работе",
   emptyHint: "Установите виджет на сайт, чтобы получить первый диалог.",

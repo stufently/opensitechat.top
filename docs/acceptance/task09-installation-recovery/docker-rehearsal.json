@@ -1,0 +1,50 @@
+{
+  "phase": "passed",
+  "checks": [
+    "install",
+    "owner_setup_login",
+    "backup",
+    "restore",
+    "restored_messages_file_keys_fresh_db_credentials",
+    "explicit_resume_restored_owner_login",
+    "upgrade"
+  ],
+  "install_seconds": 27.06,
+  "app_image": "sha256:56c7f2fa8e2ae5509f786d4443d9889561b33cc281bba007994e8aa1e3e4b835",
+  "operations_image": "sha256:c79dabcc89075b750bcc967baaf2e7479b391e3cc0a1a79857ac3da87baa04f1",
+  "scope": "owned Linux Docker local-storage rehearsal; same-image upgrade only",
+  "cleanup_errors": [],
+  "date_utc": "2026-10-11",
+  "base_commit": "ca08e90",
+  "private_report_sha256": "7d0e8a4ef9568d90a2569fe2051509ce610d8a04bf4c136915ec228a5dd74b2b",
+  "fixture": "synthetic canonical SQL public/private messages, Sharp-generated PNG, real HTTP Owner setup and login",
+  "cli_image": "sha256:5450234a59d46bfd31702436eede9b549e221070de649ce2a89a439384448303",
+  "cli_smoke": {
+    "uid": 1000,
+    "codex": "0.162.1",
+    "grok": "1.0.50 (c58f321264ba)",
+    "network": "none",
+    "authentication_copied": false
+  },
+  "limits": [
+    "Local Docker host; not a clean provisioned VPS timing acceptance",
+    "Same-image upgrade; not prior-supported-release compatibility",
+    "Local storage only; S3 recovery pending",
+    "No external SMTP/push/inference sent",
+    "PITR/RPO15min/RTO4h and independent privacy tombstone replay pending"
+  ],
+  "verification": {
+    "tests": 214,
+    "test_files": 49,
+    "test_duration_seconds": 242.94,
+    "test_start_utc": "2026-10-11 21:13:04",
+    "browser_scenarios": 36,
+    "browser_engines": [
+      "chromium",
+      "firefox",
+      "webkit"
+    ],
+    "types_lint_build_shell_diff": "passed",
+    "review": "scoped corrections accepted; Grok timeout/AGY unavailable not PASS"
+  }
+}

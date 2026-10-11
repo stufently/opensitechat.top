@@ -57,7 +57,7 @@ export async function migrate(url: string, runtimeUrls: string[] = []) {
     await pool.end();
   }
 }
-export async function schemaReady(pool: Pool): Promise<boolean> {
+export async function schemaReady(pool: Pick<Pool, "query">): Promise<boolean> {
   try {
     const files = await migrationFiles();
     const applied = (
@@ -81,6 +81,7 @@ export async function schemaReady(pool: Pool): Promise<boolean> {
 }
 if (
   process.argv[1] &&
+  /(?:^|\/)(?:migrate\.ts|migrate\.mjs)$/.test(process.argv[1]) &&
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   const { loadConfig } = await import("../../contracts/src/config.js");

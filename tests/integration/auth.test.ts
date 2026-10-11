@@ -1,24 +1,18 @@
 import { beforeAll, afterAll, expect, test } from "vitest";
 import { randomUUID } from "node:crypto";
-import { Pool } from "pg";
 import { buildApp } from "../../apps/api/src/app.js";
-import { migrate } from "../../packages/db/src/migrate.js";
-import { testConfig } from "../../packages/test-support/src/config.js";
-const config = testConfig();
-const root = new Pool({ connectionString: config.migrationUrl });
+import { attachmentDatabase } from "../fixtures/attachment-database.js";
+const db = attachmentDatabase();
+const config = db.config;
+const root = db.root;
 let app: Awaited<ReturnType<typeof buildApp>>;
 beforeAll(async () => {
-  await migrate(config.migrationUrl, [
-    config.tenantUrl,
-    config.authUrl,
-    config.jobUrl,
-    config.realtimeUrl,
-  ]);
+  await db.start();
   app = await buildApp(config);
 });
 afterAll(async () => {
   await app.close();
-  await root.end();
+  await db.stop();
 });
 test("self-hosted setup creates one owner and public signup remains closed", async () => {
   await root.query("DELETE FROM installation WHERE id=1");

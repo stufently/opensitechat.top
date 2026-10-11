@@ -25,6 +25,7 @@ export const ConfigSchema = Type.Object({
   masterKey: Type.String({ minLength: 32 }),
   hashingKey: Type.String({ minLength: 32 }),
   setupToken: Type.String({ minLength: 32 }),
+  operationsStatePath: Type.Optional(Type.String({ minLength: 1 })),
   storagePath: Type.String(),
   storageS3: Type.Optional(
     Type.Object({
@@ -83,6 +84,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     masterKey: required("CREDENTIAL_MASTER_KEY"),
     hashingKey: required("SESSION_HASH_KEY"),
     setupToken: required("SETUP_TOKEN"),
+    operationsStatePath: env.OPERATIONS_STATE_PATH || undefined,
     storagePath: env.STORAGE_PATH ?? ".data/files",
     storageS3: env.S3_BUCKET
       ? {

@@ -1,44 +1,131 @@
 import { Pool } from "pg";
+import { setTimeout as delay } from "node:timers/promises";
 import { loadConfig } from "../../../packages/contracts/src/config.js";
 import { schemaReady } from "../../../packages/db/src/migrate.js";
 import { OutboxDispatcher } from "../../../packages/adapters/src/queue/outbox.js";
+import { NotificationService } from "../../../packages/domain/src/notifications/service.js";
 import { createStorage } from "../../api/src/storage.js";
 import { startAttachmentWorker } from "./handlers/attachments.js";
 import { startNotificationWorker } from "./handlers/notifications.js";
 import { createNotificationPort } from "../../../packages/adapters/src/notifications.js";
+import {
+  readOperationsState,
+  operationsBlocked,
+} from "../../../packages/contracts/src/operations.js";
+
 const config = loadConfig();
-const pool = new Pool({ connectionString: config.jobUrl });
-if (!(await schemaReady(pool))) throw new Error("Worker schema is not ready");
-const tenant = new Pool({ connectionString: config.tenantUrl, max: 10 });
-const attachments = startAttachmentWorker(tenant, pool, createStorage(config));
-const notifications = startNotificationWorker(
-  tenant,
-  pool,
-  createNotificationPort(config),
-  config,
-);
-const dispatcher = new OutboxDispatcher(tenant, pool, config.jobUrl);
-await dispatcher.start();
-await dispatcher.consume((tx, event) =>
-  notifications.service.schedule(tx, event),
-);
-let busy = false;
-const timer = setInterval(async () => {
-  if (busy) return;
-  busy = true;
-  try {
-    await dispatcher.dispatchBatch(100);
-  } catch {
-    console.error("Outbox dispatch failed");
-  } finally {
-    busy = false;
-  }
-}, 250);
+const controller = new AbortController();
+let stopping = false;
+let pool: Pool | undefined, tenant: Pool | undefined;
+let dispatcher: OutboxDispatcher | undefined;
+let attachments: ReturnType<typeof startAttachmentWorker> | undefined;
+let notifications: ReturnType<typeof startNotificationWorker> | undefined;
+let service: NotificationService | undefined;
+let timer: ReturnType<typeof setInterval> | undefined;
+let cleanupPromise: Promise<void> | undefined;
+let startup: Promise<void> = Promise.resolve();
+async function cleanup() {
+  cleanupPromise ??= (async () => {
+    if (timer) clearInterval(timer);
+    await dispatcher?.stop();
+    await Promise.all([
+      attachments?.stop(),
+      notifications ? notifications.stop() : service?.stop(),
+    ]);
+    await Promise.all([pool?.end(), tenant?.end()]);
+  })();
+  return cleanupPromise;
+}
+async function stop() {
+  if (stopping) return;
+  stopping = true;
+  controller.abort();
+  await startup.catch(() => {});
+  await cleanup();
+  process.exit(0);
+}
 for (const signal of ["SIGINT", "SIGTERM"] as const)
-  process.once(signal, async () => {
-    clearInterval(timer);
-    await dispatcher.stop();
-    await Promise.all([attachments.stop(), notifications.stop()]);
-    await Promise.all([pool.end(), tenant.end()]);
-    process.exit(0);
+  process.once(signal, () => {
+    void stop().catch(() => {
+      console.error("Worker shutdown failed");
+      process.exit(1);
+    });
   });
+
+async function start() {
+  let reported = false;
+  while (!stopping) {
+    try {
+      if (
+        !operationsBlocked(
+          await readOperationsState(config.operationsStatePath),
+        )
+      )
+        break;
+    } catch {
+      /* Invalid configured state survives restarts and stays closed. */
+    }
+    if (!reported) {
+      console.info("Worker paused for maintenance");
+      reported = true;
+    }
+    await delay(500, undefined, { signal: controller.signal }).catch(() => {});
+  }
+  if (stopping) return;
+  pool = new Pool({
+    connectionString: config.jobUrl,
+    connectionTimeoutMillis: 5000,
+    query_timeout: 5000,
+  });
+  const compatible = await schemaReady(pool);
+  if (stopping) return;
+  if (!compatible) throw new Error("Worker schema is not ready");
+  tenant = new Pool({
+    connectionString: config.tenantUrl,
+    max: 10,
+    connectionTimeoutMillis: 5000,
+  });
+  const port = createNotificationPort(config);
+  service = new NotificationService(tenant, port, config);
+  dispatcher = new OutboxDispatcher(tenant, pool, config.jobUrl);
+  await dispatcher.start();
+  if (stopping) return;
+  await dispatcher.consume((tx, event) => service!.schedule(tx, event));
+  if (stopping) return;
+  attachments = startAttachmentWorker(tenant, pool, createStorage(config));
+  notifications = startNotificationWorker(tenant, pool, port, config, service);
+  let busy = false;
+  timer = setInterval(async () => {
+    if (busy || stopping) return;
+    busy = true;
+    try {
+      let blocked = false;
+      try {
+        blocked = operationsBlocked(
+          await readOperationsState(config.operationsStatePath),
+        );
+      } catch {
+        blocked = true;
+      }
+      if (blocked) {
+        void stop();
+        return;
+      }
+      await dispatcher!.dispatchBatch(100);
+    } catch {
+      console.error("Outbox dispatch failed");
+    } finally {
+      busy = false;
+    }
+  }, 250);
+}
+startup = start();
+try {
+  await startup;
+} catch {
+  if (!stopping) {
+    console.error("Worker startup failed");
+    await cleanup();
+    process.exitCode = 1;
+  }
+}

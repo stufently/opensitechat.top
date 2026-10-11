@@ -7,6 +7,10 @@ import type { Actor } from "../../../../packages/contracts/src/common.js";
 import { getMember, type AuthInstance } from "./auth.js";
 import { ConversationsService } from "../../../../packages/domain/src/conversations/service.js";
 import { VisitorService } from "../../../../packages/domain/src/identity/visitor.js";
+import {
+  readOperationsState,
+  operationsBlocked,
+} from "../../../../packages/contracts/src/operations.js";
 type Connection = {
   socket: WebSocket;
   actor?: Actor;
@@ -44,8 +48,19 @@ export async function registerRealtime(
     }
     conn.socket.send(JSON.stringify(data));
   }
+  async function socketAllowed(conn: Connection) {
+    try {
+      if (!operationsBlocked(await readOperationsState(c.operationsStatePath)))
+        return true;
+    } catch {
+      /* A malformed gate closes existing sockets too. */
+    }
+    conn.socket.close(1013, "Maintenance");
+    return false;
+  }
   async function hint(conn: Connection, knownHead?: any) {
     if (!conn.actor || !conn.conversationId) return;
+    if (!(await socketAllowed(conn))) return;
     const actor = conn.actor,
       id = conn.conversationId,
       generation = conn.generation;
@@ -87,6 +102,7 @@ export async function registerRealtime(
   async function ephemeral(conn: Connection) {
     if (!conn.actor || !conn.conversationId || conn.socket.readyState !== 1)
       return;
+    if (!(await socketAllowed(conn))) return;
     if (conn.snapshotBusy) {
       conn.snapshotAgain = true;
       return;
@@ -181,6 +197,8 @@ export async function registerRealtime(
       generation: 0,
       lastPong: Date.now(),
       refresh: async () => {
+        if (operationsBlocked(await readOperationsState(c.operationsStatePath)))
+          throw new Error("MAINTENANCE");
         if (!conn.actor) return;
         conn.actor = token
           ? await visitors.authenticate(token)
@@ -207,6 +225,8 @@ export async function registerRealtime(
       }
       busy = true;
       try {
+        if (operationsBlocked(await readOperationsState(c.operationsStatePath)))
+          throw new Error("MAINTENANCE");
         const p = JSON.parse(raw.toString());
         if (!conn.actor) {
           if (p.type !== "authenticate") throw new Error("Authenticate first");

@@ -25,6 +25,10 @@ import { registerFrontend } from "./plugins/frontend.js";
 import { DomainError } from "../../../packages/contracts/src/common.js";
 import type { AppConfig } from "../../../packages/contracts/src/config.js";
 import { schemaReady } from "../../../packages/db/src/migrate.js";
+import {
+  readOperationsState,
+  operationsBlocked,
+} from "../../../packages/contracts/src/operations.js";
 export async function buildApp(
   config: AppConfig,
   providers: Map<string, AIProvider> = createCLIProviders(config),
@@ -54,6 +58,29 @@ export async function buildApp(
   });
   const pool = new Pool({ connectionString: config.tenantUrl, max: 10 });
   const authPool = new Pool({ connectionString: config.authUrl, max: 5 });
+  app.addHook("onRequest", async (request) => {
+    const path = new URL(request.url, "http://localhost").pathname;
+    if (
+      path === "/health/live" ||
+      path === "/health/ready" ||
+      !path.startsWith("/api/")
+    )
+      return;
+    try {
+      const state = await readOperationsState(config.operationsStatePath);
+      if (
+        operationsBlocked(state) &&
+        !(
+          state?.kind === "install" &&
+          state.stage === "awaiting_setup" &&
+          path === "/api/v1/setup"
+        )
+      )
+        throw new Error();
+    } catch {
+      throw new DomainError(503, "MAINTENANCE");
+    }
+  });
   app.setErrorHandler((error, request, reply) => {
     const e = error as Error & { validation?: unknown };
     const status =
@@ -155,6 +182,10 @@ export async function buildApp(
     if (ticking) return;
     ticking = true;
     try {
+      if (
+        operationsBlocked(await readOperationsState(config.operationsStatePath))
+      )
+        return;
       await ai.tick(jobs);
     } catch {
       app.log.error("AI scheduler failed");
@@ -164,8 +195,31 @@ export async function buildApp(
   }, 500);
   await registerFrontend(app, config, authPool);
   app.get("/health/live", async () => ({ ok: true }));
+  const runtimeReady = async () =>
+    (await schemaReady(pool)) &&
+    Boolean(
+      (await authPool.query("SELECT owner_id FROM installation WHERE id=1"))
+        .rows[0]?.owner_id,
+    );
+  // Verify the API's actual runtime pools while maintenance keeps traffic closed.
+  app.get("/health/runtime", async (_req, reply) => {
+    try {
+      if (await runtimeReady()) return { ok: true };
+    } catch {}
+    return reply.code(503).send({ ok: false });
+  });
   app.get("/health/ready", async (_req, reply) => {
-    if (!(await schemaReady(pool))) return reply.code(503).send({ ok: false });
+    try {
+      if (
+        operationsBlocked(
+          await readOperationsState(config.operationsStatePath),
+        ) ||
+        !(await runtimeReady())
+      )
+        return reply.code(503).send({ ok: false });
+    } catch {
+      return reply.code(503).send({ ok: false });
+    }
     return { ok: true };
   });
   app.addHook("onClose", async () => {

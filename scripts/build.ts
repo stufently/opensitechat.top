@@ -5,6 +5,10 @@ await build({
     api: "apps/api/src/main.ts",
     worker: "apps/worker/src/main.ts",
     migrate: "packages/db/src/migrate.ts",
+    setup: "apps/api/src/cli/setup.ts",
+    ...(existsSync("scripts/operations.ts")
+      ? { operations: "scripts/operations.ts" }
+      : {}),
   },
   outdir: "dist",
   outExtension: { ".js": ".mjs" },

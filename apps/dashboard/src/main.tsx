@@ -32,6 +32,7 @@ import {
   PanelRight,
 } from "lucide-react";
 import { KnowledgePage, Copilot } from "./knowledge.js";
+import { SetupStatus, type SetupStatusValue } from "./features/setup/status.js";
 import { TemplatesPage, TemplatePreview } from "./features/templates/index.js";
 import { ContactEditor } from "./features/contacts/panel.js";
 import {
@@ -110,6 +111,7 @@ function App() {
     setup = useQuery({
       queryKey: ["setup"],
       queryFn: () => api("/api/v1/setup"),
+      refetchInterval: (query) => (query.state.data?.installed ? false : 10000),
     });
   if (session.isLoading || setup.isLoading)
     return <div className="loading">{t("loading")}</div>;
@@ -122,11 +124,17 @@ function App() {
         </button>
       </main>
     );
-  if (!setup.data?.installed) return <Auth setup />;
+  if (!setup.data?.installed) return <Auth setup setupStatus={setup.data} />;
   if (!session.data?.user) return <Auth />;
   return <Shell user={session.data.user} />;
 }
-function Auth({ setup = false }: { setup?: boolean }) {
+function Auth({
+  setup = false,
+  setupStatus,
+}: {
+  setup?: boolean;
+  setupStatus?: SetupStatusValue;
+}) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false),
     [error, setError] = useState<unknown>();
@@ -189,6 +197,7 @@ function Auth({ setup = false }: { setup?: boolean }) {
           </span>
           <h2>{t(setup ? "setup" : "welcome")}</h2>
           <p>{t(setup ? "setupHint" : "loginHint")}</p>
+          {setup && setupStatus && <SetupStatus status={setupStatus} />}
           {setup && (
             <>
               <label>
@@ -231,7 +240,13 @@ function Auth({ setup = false }: { setup?: boolean }) {
             />
           </label>
           <ErrorNotice error={error} />
-          <button type="submit" className="primary" disabled={busy}>
+          <button
+            type="submit"
+            className="primary"
+            disabled={
+              busy || Boolean(setup && setupStatus?.setup_token_expired)
+            }
+          >
             {busy ? t("loading") : t(setup ? "create" : "login")}
             <ArrowUpRight size={17} />
           </button>

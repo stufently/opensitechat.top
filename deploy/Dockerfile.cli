@@ -1,0 +1,14 @@
+# Build --target codex for Codex only. Grok requires the operator's named
+# build context grok_cli containing /grok, plus its exact SHA256.
+ARG OSC_BASE_IMAGE
+FROM ${OSC_BASE_IMAGE} AS codex
+USER root
+RUN umask 077 && npm install --global @openai/codex@0.162.1 && chmod -R a+rX /usr/local/lib/node_modules/@openai && npm cache clean --force
+USER node
+
+FROM codex AS with_grok
+USER root
+ARG GROK_SHA256
+COPY --from=grok_cli /grok /usr/local/bin/grok
+RUN test ${#GROK_SHA256} -eq 64 && printf '%s  /usr/local/bin/grok\n' "$GROK_SHA256" | sha256sum --check --status && chmod 755 /usr/local/bin/grok && case "$(grok --version)" in 'grok 1.0.50'|'grok 1.0.50 ('*')'|'grok 1.0.50 ('*') [stable]') ;; *) exit 1 ;; esac
+USER node
