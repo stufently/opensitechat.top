@@ -6,6 +6,7 @@
 
 - [Спецификация продукта и архитектуры](docs/superpowers/specs/2026-10-11-opensitechat-design.md) — границы первой версии, стек, сценарии, ИИ, SaaS, данные и критерии приёмки.
 - [Исследование конкурентов](docs/research/2026-10-11-competitors.md) — девять решений, условия бесплатности, тарифы, полезные функции и выводы для OpenSiteChat.
+- [Стеки конкурентов и выбор технологий](docs/research/2026-10-11-competitor-stacks.md) — подтверждённые зависимости и архитектуры, даты источников и обоснование нашего стека.
 
 Выбранный стек: TypeScript, React + Vite, Preact для виджета, Fastify, PostgreSQL + pgvector, Drizzle, pg-boss, Better Auth и Docker Compose.
 
