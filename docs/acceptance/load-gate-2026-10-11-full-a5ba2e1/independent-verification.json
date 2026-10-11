@@ -1,0 +1,24 @@
+{
+  "root_raw_verification": "PASS",
+  "independent_read_only_reviewer": "PASS",
+  "duration_seconds": 1800,
+  "raw_rows": { "ack": 36000, "delivery": 36000, "staff_delivery": 1800, "queue_start": 36000 },
+  "recomputed_milliseconds": { "ack_p95": 27, "visitor_p95": 37, "staff_p95": 41, "all_consumer_start_max": 4444 },
+  "checks": [
+    "Every offered index and scheduled time; ACK latency includes generator lag",
+    "Unique message, event and client IDs; visitor and staff deliveries match ACK IDs",
+    "All raw consumer-start lags included; unique events match all committed messages",
+    "Metrics cutoff, original thresholds, fault stages and socket recovery",
+    "Identical full/smoke source manifests and digest",
+    "All 62 manifest file hashes match committed source, with packaged launcher mapped to scripts/test-load.sh",
+    "Enforced aggregate 4 CPU and 8 GiB, no additional swap, network disabled",
+    "PostgreSQL fsync, synchronous_commit and full_page_writes enabled",
+    "Archive checksum, regular safe paths and absence of credential/body patterns"
+  ],
+  "source_commit": "a5ba2e1a68433b85c9fd497ea5d9502abae13819",
+  "source_digest": "3346576007917113a586835820c9521cdc471c51ee9b24487fe204def844677d",
+  "raw_archive_sha256": "534538eed864eb13891cd5eb3a3abe33c3b50d86036b149cda68ce57675b4ae1",
+  "accepted_scope": "Early transport and domain consumer foundation",
+  "separate_pending_gates": [ "SMTP notifications", "AI quality", "browser UI", "production S3", "full v1 release" ],
+  "external_queue_cli_review": "Grok and AGY attempts returned no substantive review; not accepted as completed reviews"
+}

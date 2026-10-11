@@ -1,0 +1,31 @@
+{
+  "sampled_cpu_average_cores": 0.9802041288139425,
+  "sampled_ram_peak_bytes": 6028353536,
+  "connection_peak": 52,
+  "cpu_throttled_delta_usec": 40993258,
+  "first_database_io": {
+    "blks_read": "208925",
+    "blks_hit": "41968618",
+    "temp_files": "0",
+    "temp_bytes": "0",
+    "deadlocks": "0",
+    "blk_read_time": 577.783,
+    "blk_write_time": 3699.474
+  },
+  "last_database_io": {
+    "blks_read": "605946",
+    "blks_hit": "74267725",
+    "temp_files": "0",
+    "temp_bytes": "0",
+    "deadlocks": "0",
+    "blk_read_time": 4235.748,
+    "blk_write_time": 4708.464
+  },
+  "first_cgroup_io": "259:5 rbytes=19656704 wbytes=9024274432 rios=1335 wios=90750 dbytes=0 dios=0\n259:0 rbytes=31408128 wbytes=9024274432 rios=2240 wios=90750 dbytes=0 dios=0\n9:2 rbytes=51064832 wbytes=9025339392 rios=3575 wios=94797 dbytes=0 dios=0",
+  "last_cgroup_io": "259:5 rbytes=53174272 wbytes=13214162944 rios=3885 wios=376118 dbytes=0 dios=0\n259:0 rbytes=134406144 wbytes=13214162944 rios=11907 wios=376118 dbytes=0 dios=0\n9:2 rbytes=187580416 wbytes=13214736384 rios=15792 wios=511843 dbytes=0 dios=0",
+  "last_sockets": {
+    "visitor": 1000,
+    "staff": 50
+  },
+  "archive_sha256": "534538eed864eb13891cd5eb3a3abe33c3b50d86036b149cda68ce57675b4ae1"
+}
