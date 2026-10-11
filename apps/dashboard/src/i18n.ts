@@ -60,6 +60,17 @@ const en = {
     "Review a suggestion before sending it. Suggestions are visible only to your team.",
   provider: "Provider",
   callLimit: "CLI calls per month",
+  cliAccountingHint:
+    "CLI usage is counted in calls. A token price is unavailable; calls are not converted into a monetary balance.",
+  aiPendingCount:
+    "Pending or unknown calls: {{count}} of {{limit}} per workspace.",
+  aiUnknownHint:
+    "The provider outcome is unknown. The reservation is retained. Check the provider before requesting another response.",
+  aiCostUnknownHint: "Provider cost is unknown. The reservation remains held.",
+  aiResolutionReason: "Reason for releasing the call reservation",
+  aiResolutionAck:
+    "I checked the provider and accept that a new request may cause another charge.",
+  aiResolveHold: "Release call reservation",
   enableAI: "Enable AI",
   disableAI: "Disable AI",
   noAIProvider:
@@ -219,6 +230,17 @@ const ru = {
     "Проверьте подсказку перед отправкой. Её видит только ваша команда.",
   provider: "Провайдер",
   callLimit: "Вызовы CLI в месяц",
+  cliAccountingHint:
+    "Использование CLI учитывается в вызовах. Цена токенов недоступна; вызовы не переводятся в денежный баланс.",
+  aiPendingCount:
+    "Ожидающие и неизвестные вызовы: {{count}} из {{limit}} на workspace.",
+  aiUnknownHint:
+    "Результат вызова провайдера неизвестен. Резерв сохранён. Проверьте провайдера перед новым запросом.",
+  aiCostUnknownHint: "Расход у провайдера неизвестен. Резерв сохранён.",
+  aiResolutionReason: "Причина снятия резерва вызова",
+  aiResolutionAck:
+    "Я проверил провайдера и принимаю риск повторного списания при новом запросе.",
+  aiResolveHold: "Снять резерв вызова",
   enableAI: "Включить ИИ",
   disableAI: "Выключить ИИ",
   noAIProvider:

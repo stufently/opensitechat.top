@@ -33,3 +33,5 @@ docker build -f deploy/Dockerfile.cli --target with_grok \
 ```
 
 Configure `CLI_CODEX_BINARY=/usr/local/bin/codex` or `CLI_GROK_BINARY=/usr/local/bin/grok` and the corresponding `CLI_*_AUTH_FILE` under the private application `cli` bind directory. Provision each application account explicitly using the provider's supported local authentication flow. Installer backups exclude this directory; restore leaves CLI AI unconfigured. Image packaging and a successful `--version` check do not establish authenticated inference, spending limits or redistribution rights.
+
+For explicitly provisioned SaaS tenants, bind separate application-owned profiles using the private `CLI_SAAS_PROFILES_FILE` registry. Shared self-hosted variables are ignored in SaaS mode; see [AI accounting and profile isolation](ai-accounting.md).

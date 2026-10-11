@@ -86,6 +86,13 @@ function validateReply(raw: string, input: GenerateInput): GeneratedReply {
 }
 export class CliAIProvider implements AIProvider {
   private running = 0;
+  metadata() {
+    return {
+      accounting: "unpriced_cli_calls" as const,
+      embeddings: false as const,
+      usageLookup: false as const,
+    };
+  }
   constructor(private profile: CliProfile) {
     if (
       !isAbsolute(profile.binary) ||

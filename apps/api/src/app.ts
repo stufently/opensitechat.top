@@ -174,8 +174,8 @@ export async function buildApp(
     Boolean(mailAdapter),
   );
   await registerVisitorIdentity(app, config, auth, authPool, pool, mailAdapter);
-  const ai = new AIService(pool, providers);
-  await registerAI(app, auth, authPool, pool, ai);
+  const ai = new AIService(pool, providers, config.mode);
+  await registerAI(app, auth, authPool, pool, ai, config.masterKey);
   const jobs = new Pool({ connectionString: config.jobUrl, max: 2 });
   let ticking = false;
   const aiTimer = setInterval(async () => {

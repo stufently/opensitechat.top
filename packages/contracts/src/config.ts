@@ -1,7 +1,47 @@
 import { Type, type Static } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 import { createECDH, timingSafeEqual } from "node:crypto";
+import { constants, openSync, fstatSync, readSync, closeSync } from "node:fs";
+import { isAbsolute } from "node:path";
+export const SaaSCLIProfilesSchema = Type.Array(
+  Type.Object(
+    {
+      workspaceId: Type.String({
+        pattern:
+          "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      }),
+      kind: Type.Union([Type.Literal("codex"), Type.Literal("grok")]),
+      binary: Type.String({ minLength: 1 }),
+      authFile: Type.String({ minLength: 1 }),
+      model: Type.Optional(Type.String({ maxLength: 200 })),
+    },
+    { additionalProperties: false },
+  ),
+  { maxItems: 100 },
+);
+function readSaaSProfiles(path?: string) {
+  if (!path) return undefined;
+  let fd: number | undefined;
+  try {
+    if (!isAbsolute(path)) throw new Error();
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > 262144 || stat.mode & 0o077)
+      throw new Error();
+    const buffer = Buffer.alloc(262145);
+    const count = readSync(fd, buffer, 0, buffer.length, 0);
+    if (count > 262144) throw new Error();
+    const value = JSON.parse(buffer.subarray(0, count).toString("utf8"));
+    if (!Value.Check(SaaSCLIProfilesSchema, value)) throw new Error();
+    return value as Static<typeof SaaSCLIProfilesSchema>;
+  } catch {
+    throw new Error("INVALID_CLI_PROFILE_CONFIGURATION");
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
 export const ConfigSchema = Type.Object({
+  saasCLIProfiles: Type.Optional(SaaSCLIProfilesSchema),
   cliProfiles: Type.Optional(
     Type.Array(
       Type.Object({
@@ -58,6 +98,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     return v;
   };
   const config: AppConfig = {
+    saasCLIProfiles: readSaaSProfiles(env.CLI_SAAS_PROFILES_FILE),
     cliProfiles: (["codex", "grok"] as const).flatMap((kind) => {
       const prefix = `CLI_${kind.toUpperCase()}`;
       const authFile = env[`${prefix}_AUTH_FILE`];

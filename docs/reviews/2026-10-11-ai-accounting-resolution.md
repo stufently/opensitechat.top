@@ -1,0 +1,36 @@
+# Task10: AI accounting and CLI isolation review
+
+Base `f6260e7`,11 October2026. Production generation remains local Codex/Grok CLI under [ADR0001](../adr/0001-local-cli-ai.md), explicitly counted in calls. Monetary-provider fixtures are synthetic; no real token price, embedding API, lookup or paid provider acceptance is inferred.
+
+Initial source review independently matched24 code/test files to manifest SHA256 `7a6c232f7a502ee12ae5a76dbf816593a1385dd7944300c795345524f56f8d73`. Initial focused verification passed20 tests/3 files for scoped profiles, CLI execution and real PostgreSQL accounting, and31 tests/4 files for primitive pricing/budgets/credentials/HTTP. The initial broader suite passed257 tests/55 files in263.56s; corrections below require another final suite on the amended source.
+
+The independent Codex review required changes:
+
+1. A queued run admitted as unpriced could execute after its provider became priced, without a monetary reservation. Execute must revalidate both priced and unpriced admission before the effect; mismatches cancel as proved unstarted.
+2. Original execution could complete after watchdog expiry and Owner correction, reopening a terminal call reservation. Completion must preserve already resolved `used`/`released` states.
+3. The durable accounting-intent selector lacked a partial pending/order index. A finite result limit did not bound scanning old applied rows. The correction uses an additive migration because0024 was already applied; no historical migration is rewritten.
+
+All three were reproduced in real PostgreSQL. Before the fixes, the metadata switch made one unreserved call; late completion reopened released/settled call states; a normal planner scanned and sorted6000 applied rows for3 pending rows. The corrections pass15 targeted tests in14.06s. The scoped independent follow-up gives spec/quality PASS, every finding ADDRESSED, and no new Critical/Important defect. All25 code/test files independently match final manifest SHA256 `d4c6369c94b82f5b037248e2cca227be837d45ef875b6299163117d87985e997`. Final broad-suite/browser results follow; no initial result substitutes for them.
+
+Actual requested external review attempts are separate:
+
+- Grok CLI focused review of the frozen AI service, pricing, port and durable-intent migration timed out after120s, exit−15, empty output. Its temporary copied review profile was removed. This is not a review pass.
+- AGY CLI used an isolated temporary profile without importing/refreshing personal authentication. It explicitly requested authentication and was interrupted after25.12s; exit1 and empty review output. No authenticated AGY review occurred. Owner-provisioned AGY login remains an external prerequisite; no foreign agents were restarted.
+
+Only owned subprocess groups and ephemeral review files were stopped/removed. New working files use private `/var/tmp` directories. Focused local Codex CLI and independent scoped follow-ups completed as recorded below.
+
+Task10 proves bounded accounting, lifecycle and isolation invariants with synthetic monetary usage. Real provider tariff/cost control, paid sandbox, platform finance/payment provisioning, embedding/lookup reconciliation, external support delivery, authenticated production inference and Task11 AI-quality/Task17 release gates remain separate.
+
+## Additional local Codex findings
+
+The actual local Codex CLI returned its first focused review in24.98s, then follow-ups in21.969s and21.056s. Its publication/accounting finding was accepted: a valid fenced private draft can survive unknown priced usage, while the financial hold and call stay unknown; a separate EN/RU warning reports unknown cost. Invalid output remains hidden. Real PostgreSQL tests reproduced both missing/over-bound valid responses before the fix;16 domain and3 HTTP tests passed afterward, and the scoped independent review passed. `usage_state` is the sole newly added run field; existing safe run metadata stays present, while lease/effect tokens remain redacted.
+
+The second review found valid actual expense with invalid output could settle money but leave its call unknown. The correction makes reconciliation update unresolved call state with successful financial settlement/release in the same transaction, retaining Owner terminal decisions.17 target tests pass; the scoped review passed.
+
+The third review identified earlier priced terminal writes still present in ordinary completion/late callbacks before reconciliation. If accounting fails between transactions, financial holds remain but pending call projection is premature. Monetary primitives independently enforce the five-hold cap; no measured budget overflow is claimed. A fresh implementer deferred every priced terminal call change to successful reconciliation, including proved unstarted release paths. Five real PostgreSQL failures reproduced ordinary completion, late usage, pre-call suppression, explicit no-call and queued expiry with a still-held reservation. All20 targeted tests pass in17.68s, including failed accounting transaction rollback and idempotent replay. This tests transaction failure/replay, not OS process termination. Unpriced production CLI call accounting remains separate. Independent scoped spec/quality review passed, with all25 source hashes verified against inventory SHA256 `3ced46980d611390deccf27bd04a9225ad3e0ea8b593480b67b12316ff9eb6ef`. The final actual local Codex CLI review returned in25.27s with no concrete new defect in its supplied service/port/migrations. It correctly limits its conclusion: budget/pricing/profile and test evidence were reviewed independently, rather than included in that bounded CLI input. [Portable source manifest](../acceptance/task10-ai-accounting/source-manifest.json).
+
+Final frozen-source verification: **268/268 tests in55files PASS**,270.72s, start22:06:15UTC; types/lint/build/diff checks passed. The lint run retains19 pre-existing informational suggestions, with no errors. The25-file source inventory was rechecked after the suite. Browser acceptance follows separately. Earlier257/263/264 totals are historical diagnostic snapshots, not the final corrected acceptance.
+
+Browser matrix covered39 distinct scenarios: the initial39-case run passed37 (including all36 prior scenarios), and failed the new accounting test in Firefox/WebKit because its fixture question was identical across browser projects. Strict selectors matched earlier conversations before AI execution. The fix gives each project a distinct question and changes only the test fixture trigger. The targeted scenario then passed3/3 engines in20.5s. Production code and all Vitest inputs are unchanged after the268-test run; typecheck and scoped formatting were rechecked. Final test-only inventory SHA256 `7e51ff32acb904067a5360b02e49e367405ca52c528226e9d9ce4851512f10e0` retains the same23 other hashes.
+
+An additional narrowly scoped Grok review of reconciliation alone also returned empty after120s, exit−15. Both Grok attempts remain incomplete; no clean Grok review is claimed. All own review process groups, temporary copied profiles, browser contexts, test servers and disposable databases are closed/cleaned. Required shared test PostgreSQL stays available for subsequent implementation. No foreign agents or mounts were changed.

@@ -25,6 +25,11 @@ test("Russian mobile dashboard keeps navigation and published knowledge usable",
       page.getByRole("heading", { name: "База знаний", exact: true }),
     ).toBeVisible();
     await expect(
+      page.getByText("Использование CLI учитывается в вызовах.", {
+        exact: false,
+      }),
+    ).toBeVisible();
+    await expect(
       page.getByText("Support hours", { exact: true }),
     ).toBeVisible();
     await page

@@ -40,6 +40,8 @@ const providers = new Map<string, AIProvider>([
     "codex",
     {
       async generate(input) {
+        if (input.question.startsWith("Fixture unknown accounting "))
+          throw new Error("synthetic outcome unknown");
         return input.sources.length
           ? {
               answer: "Support is available Monday–Friday, 09:00–17:00 UTC.",

@@ -29,6 +29,24 @@ export function KnowledgePage({
     queryFn: () => api(prefix + "/ai"),
     enabled: Boolean(site),
   });
+  const usage = useQuery({
+    queryKey: ["ai-usage", w.id],
+    queryFn: () => api(`/api/v1/workspaces/${w.id}/ai/usage`),
+    enabled: Boolean(site),
+    refetchInterval: 10000,
+  });
+  const resolve = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      post(`/api/v1/workspaces/${w.id}/ai/runs/${id}/resolve`, {
+        actual: null,
+        proof: "ACKNOWLEDGED_DUPLICATE_COST_RISK",
+        reason,
+        acknowledge_duplicate_cost_risk: true,
+      }),
+    onSuccess: () => {
+      void usage.refetch();
+    },
+  });
   const [provider, setProvider] = useState(""),
     [limit, setLimit] = useState(50);
   const save = useMutation({
@@ -98,6 +116,51 @@ export function KnowledgePage({
           <section className="site-card">
             <h2>{t("aiCopilot")}</h2>
             <p>{t("copilotHint")}</p>
+            {settings.data?.accounting === "unpriced_cli_calls" && (
+              <p>{t("cliAccountingHint")}</p>
+            )}
+            {usage.data && (
+              <p>
+                {t("aiPendingCount", {
+                  count: usage.data.counts
+                    .filter((x: any) =>
+                      ["reserved", "unknown"].includes(x.state),
+                    )
+                    .reduce((n: number, x: any) => n + x.count, 0),
+                  limit: usage.data.pending_limit,
+                })}
+              </p>
+            )}
+            {usage.data?.unresolved.map((run: any) => (
+              <div key={run.id} className="site-card">
+                <p>{t("aiUnknownHint")}</p>
+                <small>{run.id}</small>
+                {w.role === "owner" && !run.funding && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const form = new FormData(e.currentTarget);
+                      resolve.mutate({
+                        id: run.id,
+                        reason: String(form.get("reason")),
+                      });
+                    }}
+                  >
+                    <label>
+                      {t("aiResolutionReason")}
+                      <input name="reason" required maxLength={1000} />
+                    </label>
+                    <label>
+                      <input type="checkbox" required />
+                      {t("aiResolutionAck")}
+                    </label>
+                    <button type="submit" disabled={resolve.isPending}>
+                      {t("aiResolveHold")}
+                    </button>
+                  </form>
+                )}
+              </div>
+            ))}
             {settings.data?.available_providers.length ? (
               <form
                 onSubmit={(e) => {
@@ -222,6 +285,8 @@ export function KnowledgePage({
       {(error ||
         save.error ||
         configure.error ||
+        usage.error ||
+        resolve.error ||
         sources.error ||
         settings.error) && (
         <div className="error" role="alert">
@@ -292,10 +357,14 @@ export function Copilot({
           )}
         </div>
       )}
-      {run.data &&
-        ["suppressed", "unknown", "failed"].includes(run.data.state) && (
-          <small>{t("aiDiscarded")}</small>
-        )}
+      {run.data?.state === "unknown" ? (
+        <small>{t("aiUnknownHint")}</small>
+      ) : run.data?.usage_state === "unknown" ? (
+        <small>{t("aiCostUnknownHint")}</small>
+      ) : null}
+      {run.data && ["suppressed", "failed"].includes(run.data.state) && (
+        <small>{t("aiDiscarded")}</small>
+      )}
     </section>
   );
 }

@@ -8,11 +8,17 @@ export type GeneratedReply = {
   answer: string;
   citation_ids: string[];
   handoff: boolean;
+  usage?: ActualUsage;
 };
 export interface AIProvider {
+  metadata?(): AIProviderMetadata;
   generate(
     input: GenerateInput,
-    options: { timeoutMs: number; signal?: AbortSignal },
+    options: {
+      timeoutMs: number;
+      signal?: AbortSignal;
+      usageBound?: { price: PriceSnapshot; upperCostMicros: string };
+    },
   ): Promise<GeneratedReply>;
 }
 export class AIProviderError extends Error {
@@ -31,3 +37,14 @@ export class AIProviderError extends Error {
     super(code);
   }
 }
+import type { ActualUsage, PriceSnapshot } from "../ai/pricing.js";
+export type AIProviderMetadata =
+  | { accounting: "unpriced_cli_calls"; embeddings: false; usageLookup: false }
+  | {
+      accounting: "priced";
+      bounded: true;
+      price: PriceSnapshot;
+      funding: "byok" | "selfhosted" | "platform";
+      embeddings: false;
+      usageLookup: boolean;
+    };
