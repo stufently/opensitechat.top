@@ -13,7 +13,12 @@ export async function api<T = any>(
   const response = await fetch(path, {
     ...options,
     credentials: "same-origin",
-    headers: { "Content-Type": "application/json", ...options.headers },
+    headers: {
+      ...(options.body instanceof FormData
+        ? {}
+        : { "Content-Type": "application/json" }),
+      ...options.headers,
+    },
   });
   const body = response.status === 204 ? null : await response.json();
   if (!response.ok)

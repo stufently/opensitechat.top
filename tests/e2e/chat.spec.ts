@@ -83,7 +83,9 @@ test("visitor and operator exchange a real message; private notes stay private a
       operator.getByRole("textbox", { name: "Write a reply…" }),
     ).toHaveValue("");
     await expect(
-      operator.getByText("Operator lost ACK", { exact: true }),
+      operator
+        .locator(".messages")
+        .getByText("Operator lost ACK", { exact: true }),
     ).toHaveCount(1);
     await expect(
       frame.getByText("Operator lost ACK", { exact: true }),
@@ -118,7 +120,9 @@ test("visitor and operator exchange a real message; private notes stay private a
       frame.getByText("Survives offline reload", { exact: true }),
     ).toBeVisible();
     await expect(
-      operator.getByText("Survives offline reload", { exact: true }),
+      operator
+        .locator(".messages")
+        .getByText("Survives offline reload", { exact: true }),
     ).toHaveCount(1);
   } finally {
     await visitorContext.close();

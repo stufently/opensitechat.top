@@ -2,6 +2,12 @@ import Fastify from "fastify";
 import { createCLIProviders } from "../../../packages/adapters/src/ai/profiles.js";
 import { createSMTPVisitorMail } from "../../../packages/adapters/src/mail/smtp.js";
 import { AIService } from "../../../packages/domain/src/ai/service.js";
+import type { ConversationsService } from "../../../packages/domain/src/conversations/service.js";
+import type { StoragePort } from "../../../packages/domain/src/ports/storage.js";
+import type { AttachmentService } from "../../../packages/domain/src/conversations/attachments.js";
+import { createStorage } from "./storage.js";
+import { registerAttachments } from "./routes/attachments.js";
+import { registerInboxTools } from "./routes/inbox.js";
 import type { AIProvider } from "../../../packages/domain/src/ports/ai-provider.js";
 import { registerAI } from "./routes/ai.js";
 import { registerVisitorIdentity } from "./routes/visitor-identity.js";
@@ -21,6 +27,11 @@ export async function buildApp(
   config: AppConfig,
   providers: Map<string, AIProvider> = createCLIProviders(config),
   mailAdapter: VisitorMailAdapter | undefined = createSMTPVisitorMail(config),
+  options: {
+    realtimeChat?: ConversationsService;
+    storage?: StoragePort;
+    attachmentService?: AttachmentService;
+  } = {},
 ) {
   const app = Fastify({
     logger: config.log
@@ -62,7 +73,14 @@ export async function buildApp(
     });
   });
   const auth = createAuth(authPool, config);
-  await registerRealtime(app, config, auth, authPool, pool);
+  await registerRealtime(
+    app,
+    config,
+    auth,
+    authPool,
+    pool,
+    options.realtimeChat,
+  );
   await registerAuth(app, config, authPool, auth);
   await app.register(cors, {
     origin: async (origin: string | undefined) => {
@@ -100,6 +118,16 @@ export async function buildApp(
       throw new DomainError(403, "INVALID_ORIGIN");
   });
   await registerAdministration(app, auth, authPool, pool);
+  const attachments = await registerAttachments(
+    app,
+    config,
+    auth,
+    authPool,
+    pool,
+    options.storage ?? createStorage(config),
+    options.attachmentService,
+  );
+  await registerInboxTools(app, auth, authPool, pool, config.hashingKey);
   await registerConversations(
     app,
     config,
@@ -133,6 +161,7 @@ export async function buildApp(
   app.addHook("onClose", async () => {
     clearInterval(aiTimer);
     await ai.stop();
+    await attachments.stop();
     await Promise.all([pool.end(), authPool.end(), jobs.end()]);
   });
   return app;

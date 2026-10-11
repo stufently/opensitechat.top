@@ -96,6 +96,7 @@
         type: "osc:init",
         token,
         pending: read("pending"),
+        draft: read("draft"),
         storage_available: storageAvailable,
       });
     } catch {
@@ -110,6 +111,7 @@
     token = undefined;
     write("session", null);
     write("pending", null);
+    write("draft", null);
     send({ type: "osc:invalidate" });
     void init(true);
   }
@@ -177,6 +179,7 @@
         token = p.result.token;
         write("session", p.result);
         write("pending", null);
+        write("draft", null);
         notify(p.result);
       }
       waiting.resolve(p.result);
@@ -192,6 +195,7 @@
     }
     if (
       p.type === "osc:pending" &&
+      p.session_token === token &&
       p.command &&
       typeof p.command.body === "string" &&
       [...p.command.body].length <= 8000 &&
@@ -201,9 +205,20 @@
     }
     if (
       p.type === "osc:accepted" &&
+      p.session_token === token &&
       read("pending")?.client_message_id === p.client_message_id
-    )
+    ) {
       write("pending", null);
+      write("draft", null);
+    }
+    if (
+      p.type === "osc:draft" &&
+      p.session_token === token &&
+      p.draft &&
+      typeof p.draft.body === "string" &&
+      [...p.draft.body].length <= 8000
+    )
+      write("draft", p.draft);
     if (p.type === "osc:renew") {
       invalidate();
     }

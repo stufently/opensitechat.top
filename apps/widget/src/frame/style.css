@@ -242,3 +242,39 @@ button {
   color: #a6634b;
   font-size: 12px;
 }
+.message img {
+  max-width: 100%;
+  max-height: 240px;
+  display: block;
+  border-radius: 7px;
+  margin: 7px 0;
+}
+.attachment-picker {
+  font-size: 10px;
+  padding: 5px 15px;
+}
+.attachment-picker input {
+  display: block;
+  width: 100%;
+  font-size: 10px;
+  margin: 4px 0;
+}
+.attachment-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px;
+  margin: 3px;
+  border: 1px solid #dde6d4;
+  border-radius: 6px;
+}
+.attachment-item button {
+  border: 0;
+  background: none;
+  color: #51674a;
+}
+.typing-status {
+  font-size: 10px;
+  color: #7f9579;
+  margin: 0;
+}

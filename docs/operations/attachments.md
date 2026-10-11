@@ -1,0 +1,15 @@
+# Приватное хранение изображений
+
+По умолчанию используется `STORAGE_PATH` (default `.data/files`) в приватном локальном каталоге. API и attachment worker должны видеть один и тот же volume. В контейнере UID1000 владеет `/app/.data/files`; каталог имеет права 0700. Не публикуйте этот volume через static server. Содержимое выдаётся только authenticated API proxy после повторной проверки текущих прав, session/identity, site и deletion barriers.
+
+Для S3 задайте `S3_BUCKET`, `S3_REGION` и при необходимости `S3_ENDPOINT` / `S3_FORCE_PATH_STYLE`. `S3_ACCESS_KEY_ID` и `S3_SECRET_ACCESS_KEY` задаются вместе либо используются credentials стандартной AWS цепочки. Endpoint допускает HTTP/HTTPS, без credentials, query и fragment. Пример переменных находится в [Compose env](../../deploy/compose/.env.example); секреты храните в приватном `.env`, а не в git.
+
+Bucket должен быть приватным. Service identity нужны операции GetObject, PutObject, DeleteObject, CreateMultipartUpload/UploadPart/CompleteMultipartUpload, ListBucketMultipartUploads и AbortMultipartUpload для выделенного bucket/prefix. Последние две нужны для аварийной очистки exact-key незавершённых uploads. Ошибка перечисления/abort оставляет durable cleanup state и reservation, а не заявляет об успешном удалении. Настройте bucket lifecycle для аварийного удаления incomplete multipart uploads; attached objects автоматически по возрасту не удаляйте.
+
+Обработчик принимает JPEG, PNG и WebP, максимум три изображения на сообщение и 5MiB на входной файл и перекодированный результат. Пределы изображения — 25MP и 10000px на сторону. Sharp удаляет EXIF при перекодировании; animated WebP запрещён. Клиент ждёт состояния ready перед отправкой сообщения. Для pending API возвращает 409 `ATTACHMENT_NOT_READY` с retry_after_ms=1000; invalid/rejected даёт 422. Неиспользованные файлы и карантин собираются через 24 часа. Attached content сохраняется до соответствующей retention/deletion операции.
+
+Processing имеет отдельные slots 2 global/1 workspace, deadline 10s, lease 15s и heartbeat 5s. Инфраструктурный сбой допускает initial attempt и три retries. Candidate keys сохраняются до записи объекта; исходный карантин остаётся до committed ready. GC подтверждает физическое удаление до освобождения storage reservation. Local staged-файлы и S3 multipart uploads очищаются только для точного принадлежащего операции ключа.
+
+Миграция 0018 вводит case-insensitive shortcut uniqueness во всём workspace, включая global и site templates. При существующих коллизиях upgrade останавливается; оператор должен явно устранить коллизию через текущую версию приложения и повторить миграцию. Миграция не переименовывает и не удаляет данные самостоятельно.
+
+Сейчас local adapter проверен реальным файловым вводом/выводом и SIGKILL writer; S3 adapter — injected SDK fake. Для production S3 нужны отдельные staging-проверки фактических IAM, multipart cleanup, endpoint и lifecycle. Размеры storage лимитов Free/Team ещё подключаются на этапе quotas; эта реализация не подтверждает полный privacy purge или backup/restore.

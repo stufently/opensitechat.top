@@ -2,12 +2,14 @@ import { Pool } from "pg";
 import { randomUUID } from "node:crypto";
 import { createAuth } from "../../../apps/api/src/plugins/auth.js";
 import type { Member } from "../../contracts/src/common.js";
+import type { AppConfig } from "../../contracts/src/config.js";
 import { testConfig } from "./config.js";
 export async function memberFixture(
   role: "owner" | "admin" | "agent" = "owner",
   workspaceId?: string,
+  config: AppConfig = testConfig(),
 ) {
-  const c = testConfig(),
+  const c = config,
     pool = new Pool({ connectionString: c.authUrl });
   const auth = createAuth(pool, c);
   const email = `fixture-${randomUUID()}@example.test`,

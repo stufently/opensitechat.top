@@ -12,6 +12,7 @@ export default defineConfig({
   },
   projects: [
     { name: "chromium", use: { browserName: "chromium" } },
+    {name:"firefox",use:{browserName:"firefox",launchOptions:{executablePath:process.env.OSC_FIREFOX_EXECUTABLE}}},
     { name: "webkit", use: { browserName: "webkit", launchOptions: {
       executablePath: process.env.OSC_WEBKIT_EXECUTABLE,
     } } },

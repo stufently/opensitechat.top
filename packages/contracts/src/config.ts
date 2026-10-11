@@ -25,6 +25,16 @@ export const ConfigSchema = Type.Object({
   hashingKey: Type.String({ minLength: 32 }),
   setupToken: Type.String({ minLength: 32 }),
   storagePath: Type.String(),
+  storageS3: Type.Optional(
+    Type.Object({
+      bucket: Type.String({ minLength: 1 }),
+      region: Type.String({ minLength: 1 }),
+      endpoint: Type.Optional(Type.String()),
+      accessKeyId: Type.Optional(Type.String()),
+      secretAccessKey: Type.Optional(Type.String()),
+      forcePathStyle: Type.Boolean(),
+    }),
+  ),
   port: Type.Integer({ minimum: 1, maximum: 65535 }),
   log: Type.Boolean(),
   signup: Type.Boolean(),
@@ -66,6 +76,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     hashingKey: required("SESSION_HASH_KEY"),
     setupToken: required("SETUP_TOKEN"),
     storagePath: env.STORAGE_PATH ?? ".data/files",
+    storageS3: env.S3_BUCKET
+      ? {
+          bucket: env.S3_BUCKET,
+          region: env.S3_REGION ?? "us-east-1",
+          endpoint: env.S3_ENDPOINT,
+          accessKeyId: env.S3_ACCESS_KEY_ID,
+          secretAccessKey: env.S3_SECRET_ACCESS_KEY,
+          forcePathStyle: env.S3_FORCE_PATH_STYLE === "true",
+        }
+      : undefined,
     port: Number(env.PORT ?? 4000),
     log: env.LOG_LEVEL !== "silent",
     signup: env.APP_MODE === "saas",
@@ -73,6 +93,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     fromEmail: env.FROM_EMAIL ?? "OpenSiteChat <noreply@localhost>",
   };
   // URL validation is explicit; TypeBox format registries vary between runtimes.
+  if (config.storageS3) {
+    if (
+      Boolean(config.storageS3.accessKeyId) !==
+      Boolean(config.storageS3.secretAccessKey)
+    )
+      throw new Error("S3 credentials must be configured together");
+    if (config.storageS3.endpoint) {
+      const u = new URL(config.storageS3.endpoint);
+      if (
+        !["http:", "https:"].includes(u.protocol) ||
+        u.username ||
+        u.password ||
+        u.search ||
+        u.hash
+      )
+        throw new Error("Invalid S3 endpoint");
+    }
+  }
   for (const url of [config.publicUrl, config.widgetUrl]) {
     const u = new URL(url);
     if (!["https:", "http:"].includes(u.protocol) || u.username || u.password)

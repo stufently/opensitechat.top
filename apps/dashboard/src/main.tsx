@@ -5,6 +5,7 @@ import {
   QueryClientProvider,
   useQuery,
   useMutation,
+  useInfiniteQuery,
 } from "@tanstack/react-query";
 import {
   BrowserRouter,
@@ -30,6 +31,13 @@ import {
   PanelRight,
 } from "lucide-react";
 import { KnowledgePage, Copilot } from "./knowledge.js";
+import { TemplatesPage, TemplatePreview } from "./features/templates/index.js";
+import { ContactEditor } from "./features/contacts/panel.js";
+import {
+  PrivateImage,
+  ImagePicker,
+  type ImageAttachment,
+} from "./features/inbox/images.js";
 import i18n from "./i18n.js";
 import { api, post, ApiError } from "./api.js";
 import "./style.css";
@@ -53,6 +61,10 @@ type Conversation = {
   last_public_seq: string;
   email?: string;
   display_name?: string;
+  contact?: { id: string; name?: string; email?: string; version: number };
+  tags?: { id: string; name: string; color: string }[];
+  latest_public_preview?: { body: string };
+  unseen_count?: number;
   updated_at: string;
 };
 function Language() {
@@ -278,6 +290,10 @@ function Shell({ user }: { user: { name: string; email: string } }) {
             <Globe size={19} />
             {t("sites")}
           </NavLink>
+          <NavLink to="/templates">
+            <Copy size={19} />
+            {t("savedReplies")}
+          </NavLink>
         </nav>
         <div className="sidebar-bottom">
           <Language />
@@ -314,6 +330,10 @@ function Shell({ user }: { user: { name: string; email: string } }) {
       <main className="main">
         <Routes>
           <Route
+            path="/templates"
+            element={<TemplatesPage key={w.id} workspace={w} />}
+          />
+          <Route
             path="/knowledge"
             element={<KnowledgePage key={w.id} workspace={w} />}
           />
@@ -332,21 +352,52 @@ function InboxPage({ workspace: w }: { workspace: Workspace }) {
   const { t } = useTranslation();
   const [status, setStatus] = useState("open"),
     [selected, setSelected] = useState<string>(),
-    [search, setSearch] = useState("");
-  const list = useQuery({
-    queryKey: ["inbox", w.id, status],
-    queryFn: () =>
-      api<{ items: Conversation[] }>(
-        `/api/v1/workspaces/${w.id}/conversations?status=${status}`,
-      ),
+    [search, setSearch] = useState(""),
+    [query, setQuery] = useState(""),
+    [assignee, setAssignee] = useState("all"),
+    [siteFilter, setSiteFilter] = useState(""),
+    [tagFilter, setTagFilter] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(search), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+  const sites = useQuery({
+    queryKey: ["sites", w.id],
+    queryFn: () => api<{ items: any[] }>(`/api/v1/workspaces/${w.id}/sites`),
+  });
+  const tags = useQuery({
+    queryKey: ["tags", w.id],
+    queryFn: () => api<{ items: any[] }>(`/api/v1/workspaces/${w.id}/tags`),
+  });
+  const list = useInfiniteQuery({
+    queryKey: ["inbox", w.id, status, query, assignee, siteFilter, tagFilter],
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page: {
+      items: Conversation[];
+      next_cursor?: string | null;
+    }) => page.next_cursor ?? undefined,
+    queryFn: ({ pageParam }) => {
+      const filters = new URLSearchParams({ status, limit: "30" });
+      if (query) filters.set("search", query);
+      if (siteFilter) filters.set("site_id", siteFilter);
+      if (tagFilter) filters.set("tag_ids", tagFilter);
+      if (assignee !== "all")
+        filters.set(
+          "assignee_id",
+          assignee === "mine" ? w.membership_id : "none",
+        );
+      if (pageParam) filters.set("cursor", pageParam);
+      return api<{ items: Conversation[]; next_cursor?: string | null }>(
+        `/api/v1/workspaces/${w.id}/conversations?${filters}`,
+      );
+    },
     refetchInterval: 5000,
   });
-  const rows =
-    list.data?.items.filter((x) =>
-      `${x.display_name ?? ""} ${x.email ?? ""} ${x.id}`
-        .toLowerCase()
-        .includes(search.toLowerCase()),
-    ) ?? [];
+  const rows = [
+    ...new Map(
+      (list.data?.pages.flatMap((p) => p.items) ?? []).map((x) => [x.id, x]),
+    ).values(),
+  ];
   return (
     <div className={`inbox-layout ${selected ? "has-selection" : ""}`}>
       <section className="conversation-list">
@@ -354,15 +405,50 @@ function InboxPage({ workspace: w }: { workspace: Workspace }) {
           <div className="eyebrow">WORKSPACE</div>
           <h1>
             {t("inbox")}
-            <span className="count">{list.data?.items.length ?? 0}</span>
+            <span className="count">{rows.length}</span>
           </h1>
           <input
             type="search"
-            aria-label={t("all")}
-            placeholder={t("all")}
+            aria-label={t("searchConversations")}
+            placeholder={t("searchConversations")}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
+          <div className="inbox-filters">
+            <select
+              aria-label={t("assignee")}
+              value={assignee}
+              onChange={(e) => setAssignee(e.target.value)}
+            >
+              <option value="all">{t("anyAssignee")}</option>
+              <option value="none">{t("unassigned")}</option>
+              <option value="mine">{t("mine")}</option>
+            </select>
+            <select
+              aria-label={t("sites")}
+              value={siteFilter}
+              onChange={(e) => setSiteFilter(e.target.value)}
+            >
+              <option value="">{t("allSites")}</option>
+              {sites.data?.items.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label={t("tags")}
+              value={tagFilter}
+              onChange={(e) => setTagFilter(e.target.value)}
+            >
+              <option value="">{t("tags")}</option>
+              {tags.data?.items.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="tabs">
             {["open", "pending", "resolved", "spam"].map((x) => (
               <button
@@ -399,11 +485,21 @@ function InboxPage({ workspace: w }: { workspace: Workspace }) {
                 onClick={() => setSelected(x.id)}
               >
                 <span className={`avatar color-${index % 3}`}>
-                  {(x.display_name ?? x.email ?? "V").slice(0, 1).toUpperCase()}
+                  {(
+                    x.contact?.name ??
+                    x.contact?.email ??
+                    x.display_name ??
+                    x.email ??
+                    "V"
+                  )
+                    .slice(0, 1)
+                    .toUpperCase()}
                 </span>
                 <span>
                   <strong>
-                    {x.display_name ??
+                    {x.contact?.name ??
+                      x.contact?.email ??
+                      x.display_name ??
                       x.email ??
                       `${t("visitor")} #${x.id.slice(0, 4)}`}
                   </strong>
@@ -411,6 +507,14 @@ function InboxPage({ workspace: w }: { workspace: Workspace }) {
                     {t(x.status)} ·{" "}
                     {x.handling_mode === "ai_active" ? "AI" : t("reply")}
                   </small>
+                  {x.latest_public_preview && (
+                    <small className="public-preview">
+                      {x.latest_public_preview.body || t("image")}
+                    </small>
+                  )}
+                  {!!x.unseen_count && (
+                    <span className="unread-count">{x.unseen_count}</span>
+                  )}
                 </span>
                 <time>
                   {new Date(x.updated_at).toLocaleTimeString(i18n.language, {
@@ -420,6 +524,15 @@ function InboxPage({ workspace: w }: { workspace: Workspace }) {
                 </time>
               </button>
             ))}
+            {list.hasNextPage && (
+              <button
+                type="button"
+                disabled={list.isFetchingNextPage}
+                onClick={() => void list.fetchNextPage()}
+              >
+                {t("loadMore")}
+              </button>
+            )}
           </div>
         )}
       </section>
@@ -459,6 +572,7 @@ function ConversationView({
   const [savedDraft] = useState<{
     body: string;
     visibility: "public" | "private";
+    images?: ImageAttachment[];
   }>(() => {
     const raw = sessionStorage.getItem(
       `osc:draft:${w.membership_id}:${w.id}:${id}`,
@@ -476,11 +590,18 @@ function ConversationView({
     return { body: raw, visibility: "private" };
   });
   const [body, setBody] = useState(savedDraft.body),
+    [images, setImages] = useState<ImageAttachment[]>(savedDraft.images ?? []),
+    [uploadingImage, setUploadingImage] = useState(false),
     [visibility, setVisibility] = useState<"public" | "private">(
       savedDraft.visibility,
     ),
     [connection, setConnection] = useState(false),
     [contactOpen, setContactOpen] = useState(false);
+  const [peerTyping, setPeerTyping] = useState(false),
+    [peerRead, setPeerRead] = useState("0"),
+    [peerDelivered, setPeerDelivered] = useState("0");
+  const [olderMessages, setOlderMessages] = useState<any[]>([]),
+    [historyDone, setHistoryDone] = useState(false);
   const pendingKey = `osc:pending:${w.membership_id}:${w.id}:${id}`;
   type PendingMessage = {
     client_message_id: string;
@@ -502,7 +623,7 @@ function ConversationView({
   const conversation = useQuery({
     queryKey: ["conversation", w.id, id],
     queryFn: () => api<Conversation>(prefix),
-    refetchInterval: 5000,
+    refetchInterval: connection ? false : 5000,
   });
   const events = useQuery({
     queryKey: ["events", w.id, id],
@@ -512,14 +633,38 @@ function ConversationView({
         `${prefix}/events?cursor=${BigInt(conv.next_seq) > 201n ? BigInt(conv.next_seq) - 201n : 0n}`,
       );
     },
-    refetchInterval: 5000,
+    refetchInterval: connection ? false : 5000,
   });
   useEffect(() => {
     sessionStorage.setItem(
       `osc:draft:${w.membership_id}:${w.id}:${id}`,
-      JSON.stringify({ body, visibility }),
+      JSON.stringify({ body, visibility, images }),
     );
-  }, [body, visibility, w.membership_id, w.id, id]);
+  }, [body, visibility, images, w.membership_id, w.id, id]);
+  useEffect(() => {
+    if (!events.data?.items.length) return;
+    const last = events.data.items.at(-1).seq;
+    const acknowledge = () =>
+      void post(`${prefix}/receipts`, {
+        delivered_seq: last,
+        read_seq: document.visibilityState === "visible" ? last : "0",
+      }).catch(() => {});
+    acknowledge();
+    document.addEventListener("visibilitychange", acknowledge);
+    return () => document.removeEventListener("visibilitychange", acknowledge);
+  }, [events.data, prefix]);
+  useEffect(() => {
+    if (pending) return;
+    const timer = setTimeout(
+      () =>
+        void post(`${prefix}/typing`, {
+          active: Boolean(body.trim()),
+          visibility,
+        }).catch(() => {}),
+      400,
+    );
+    return () => clearTimeout(timer);
+  }, [body, visibility, prefix, pending]);
   useEffect(() => {
     let ws: WebSocket | undefined,
       timer: ReturnType<typeof setTimeout> | undefined,
@@ -539,7 +684,24 @@ function ConversationView({
         );
       ws.onmessage = (e) => {
         const p = JSON.parse(e.data);
-        if (p.type === "ready") setConnection(true);
+        if (p.type === "ready") {
+          setConnection(true);
+          void client.invalidateQueries({
+            queryKey: ["conversation", w.id, id],
+          });
+          void client.invalidateQueries({ queryKey: ["events", w.id, id] });
+        }
+        if (p.type === "typing.updated") setPeerTyping(p.active === true);
+        if (p.type === "receipt.updated") {
+          setPeerRead((old) =>
+            BigInt(p.read_public_seq) > BigInt(old) ? p.read_public_seq : old,
+          );
+          setPeerDelivered((old) =>
+            BigInt(p.delivered_public_seq) > BigInt(old)
+              ? p.delivered_public_seq
+              : old,
+          );
+        }
         if (p.type === "cursor") {
           void client.invalidateQueries({ queryKey: ["events", w.id, id] });
           void client.invalidateQueries({
@@ -570,7 +732,7 @@ function ConversationView({
         client_message_id: crypto.randomUUID(),
         body,
         visibility,
-        attachment_ids: [],
+        attachment_ids: images.map((x) => x.id),
         expected_version: conversation.data!.version,
       };
       sessionStorage.setItem(pendingKey, JSON.stringify(payload));
@@ -594,6 +756,10 @@ function ConversationView({
       sessionStorage.removeItem(pendingKey);
       setPending(undefined);
       setBody("");
+      setImages([]);
+      void post(`${prefix}/typing`, { active: false, visibility }).catch(
+        () => {},
+      );
       refresh();
     },
   });
@@ -609,10 +775,27 @@ function ConversationView({
     },
   });
   const conv = conversation.data,
-    messages =
+    recentMessages =
       events.data?.items
         .filter((x) => x.payload?.message)
         .map((x) => x.payload.message) ?? [];
+  const messages = [
+    ...new Map(
+      [...olderMessages, ...recentMessages].map((m) => [m.id, m]),
+    ).values(),
+  ].sort((a, b) =>
+    BigInt(a.seq) < BigInt(b.seq) ? -1 : BigInt(a.seq) > BigInt(b.seq) ? 1 : 0,
+  );
+  const history = useMutation({
+    mutationFn: () =>
+      api<{ items: any[]; next_before_message_id: string | null }>(
+        `${prefix}/messages?before_message_id=${messages[0].id}&limit=50`,
+      ),
+    onSuccess: (page) => {
+      setOlderMessages((old) => [...page.items, ...old]);
+      setHistoryDone(page.next_before_message_id === null);
+    },
+  });
   return (
     <>
       <section className="conversation-view">
@@ -628,7 +811,9 @@ function ConversationView({
           <span className="avatar">V</span>
           <div>
             <strong>
-              {conv?.display_name ?? `${t("visitor")} #${id.slice(0, 4)}`}
+              {conv?.contact?.name ??
+                conv?.display_name ??
+                `${t("visitor")} #${id.slice(0, 4)}`}
             </strong>
             <small>
               <span className={`status-dot ${connection ? "" : "offline"}`} />
@@ -676,10 +861,23 @@ function ConversationView({
         </header>
         <ErrorNotice
           error={
-            conversation.error ?? events.error ?? send.error ?? command.error
+            conversation.error ??
+            events.error ??
+            send.error ??
+            command.error ??
+            history.error
           }
         />
         <div className="messages" aria-live="polite">
+          {!!messages.length && !historyDone && (
+            <button
+              type="button"
+              disabled={history.isPending}
+              onClick={() => history.mutate()}
+            >
+              {t("previousMessages")}
+            </button>
+          )}
           {messages.map((m: any) => (
             <article
               key={m.id}
@@ -700,15 +898,51 @@ function ConversationView({
                 )}
               </div>
               <p>{m.body}</p>
+              {m.attachments?.map((image: ImageAttachment) => (
+                <PrivateImage
+                  key={image.id}
+                  id={image.id}
+                  prefix={`/api/v1/workspaces/${w.id}`}
+                />
+              ))}
               <time>
                 {new Date(m.created_at).toLocaleTimeString(i18n.language, {
                   hour: "2-digit",
                   minute: "2-digit",
                 })}
               </time>
+              {m.sender_kind !== "visitor" &&
+                m.visibility !== "private" &&
+                m.public_seq &&
+                BigInt(m.public_seq) <= BigInt(peerDelivered) && (
+                  <small>
+                    {t(
+                      BigInt(m.public_seq) <= BigInt(peerRead)
+                        ? "read"
+                        : "delivered",
+                    )}
+                  </small>
+                )}
             </article>
           ))}
         </div>
+        {peerTyping && (
+          <p className="typing-status" role="status">
+            {t("typing")}
+          </p>
+        )}
+        {conv && (
+          <TemplatePreview
+            workspaceId={w.id}
+            conversationId={id}
+            siteId={conv.site_id}
+            disabled={Boolean(pending)}
+            onApply={(answer) => {
+              setBody(answer);
+              setVisibility("public");
+            }}
+          />
+        )}
         <Copilot
           key={`${w.id}:${id}`}
           workspaceId={w.id}
@@ -723,7 +957,13 @@ function ConversationView({
           className={`composer ${visibility === "private" ? "note-composer" : ""}`}
           onSubmit={(e) => {
             e.preventDefault();
-            if ((body.trim() || pending) && conv && !send.isPending)
+            if (
+              (body.trim() || images.length || pending) &&
+              conv &&
+              !send.isPending &&
+              !uploadingImage &&
+              images.every((x) => x.state === "ready")
+            )
               send.mutate();
           }}
         >
@@ -769,7 +1009,9 @@ function ConversationView({
               className="primary"
               disabled={
                 send.isPending ||
-                (!pending && !body.trim()) ||
+                uploadingImage ||
+                (!pending && !body.trim() && !images.length) ||
+                images.some((x) => x.state !== "ready") ||
                 [...body].length > 8000 ||
                 !conv
               }
@@ -778,15 +1020,33 @@ function ConversationView({
               <Send size={14} />
             </button>
           </footer>
+          <ImagePicker
+            prefix={`/api/v1/workspaces/${w.id}`}
+            conversationId={id}
+            items={images}
+            onChange={setImages}
+            disabled={Boolean(pending) || send.isPending}
+            onBusyChange={setUploadingImage}
+          />
         </form>
       </section>
       <aside className={`contact-panel ${contactOpen ? "show" : ""}`}>
         <h3>{t("contact")}</h3>
         <div className="contact-avatar">V</div>
-        <h4>{conv?.display_name ?? t("visitor")}</h4>
+        <h4>{conv?.contact?.name ?? conv?.display_name ?? t("visitor")}</h4>
+        {conv?.contact?.id && (
+          <ContactEditor
+            key={conv.contact.id}
+            workspaceId={w.id}
+            conversationId={id}
+            contactId={conv.contact.id}
+            selectedTagIds={(conv.tags ?? []).map((tag: any) => tag.id)}
+            onSaved={refresh}
+          />
+        )}
         <dl>
           <dt>{t("email")}</dt>
-          <dd>{conv?.email ?? t("unknown")}</dd>
+          <dd>{conv?.contact?.email ?? conv?.email ?? t("unknown")}</dd>
           <dt>{t("status")}</dt>
           <dd>{conv ? t(conv.status) : "—"}</dd>
           <dt>ID</dt>

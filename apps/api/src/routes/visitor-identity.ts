@@ -19,12 +19,22 @@ import {
 } from "../../../../packages/domain/src/identity/email-links.js";
 import type { IdentityAssertion } from "../../../../packages/domain/src/identity/assertions.js";
 import { getMember, type AuthInstance } from "../plugins/auth.js";
+import {
+  InboxService,
+  type ContactFilters,
+} from "../../../../packages/domain/src/conversations/inbox.js";
 const nullable = (max: number) =>
   Type.Union([Type.String({ maxLength: max }), Type.Null()]);
 const contact = object({
   display_name: Type.Optional(nullable(120)),
   email: Type.Optional(nullable(254)),
   phone: Type.Optional(nullable(64)),
+});
+const memberContact = object({
+  display_name: Type.Optional(nullable(120)),
+  email: Type.Optional(nullable(254)),
+  phone: Type.Optional(nullable(64)),
+  expected_version: Type.Integer({ minimum: 1 }),
 });
 const exchange = object({
   token: Type.String({ pattern: "^[A-Za-z0-9_-]{43}$" }),
@@ -163,33 +173,45 @@ export async function registerVisitorIdentity(
         .send(landing(verification)),
     );
   const prefix = "/api/v1/workspaces/:workspace_id";
-  app.get<{ Querystring: { search?: string } }>(
+  const inbox = new InboxService(pool, config.hashingKey);
+  app.get<{ Querystring: ContactFilters }>(
     `${prefix}/contacts`,
     {
       schema: {
         params: object({ workspace_id: UUID }),
         querystring: object({
           search: Type.Optional(Type.String({ maxLength: 254 })),
+          site_id: Type.Optional(UUID),
+          limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+          cursor: Type.Optional(Type.String({ maxLength: 2048 })),
         }),
       },
     },
-    async (req) => ({
-      items: await contacts.list(await member(req), req.query.search),
-    }),
+    async (req) => inbox.contacts(await member(req), req.query),
   );
   app.patch<{
     Params: { workspace_id: string; id: string };
-    Body: ContactInput;
+    Body: ContactInput & { expected_version: number };
   }>(
     `${prefix}/contacts/:id`,
     {
       schema: {
         params: object({ workspace_id: UUID, id: UUID }),
-        body: contact,
+        body: memberContact,
       },
     },
     async (req) =>
-      contacts.updateMemberContact(await member(req), req.params.id, req.body),
+      inbox.updateContact(
+        await member(req),
+        req.params.id,
+        req.body,
+        req.body.expected_version,
+      ),
+  );
+  app.get<{ Params: { workspace_id: string; id: string } }>(
+    `${prefix}/contacts/:id`,
+    { schema: { params: object({ workspace_id: UUID, id: UUID }) } },
+    async (req) => inbox.contact(await member(req), req.params.id),
   );
   app.post<{ Params: { workspace_id: string; id: string } }>(
     `${prefix}/sites/:id/identity-key`,

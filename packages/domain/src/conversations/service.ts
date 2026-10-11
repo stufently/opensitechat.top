@@ -12,6 +12,7 @@ import {
 import { enqueueEvent } from "../../../adapters/src/queue/outbox.js";
 import { assertVisitor } from "../identity/visitor.js";
 import { memberTx } from "../workspaces/service.js";
+import { attachReadyImages } from "./attachments.js";
 
 export type MessageInput = {
   client_message_id: string;
@@ -19,6 +20,12 @@ export type MessageInput = {
   attachment_ids: string[];
   visibility?: "public" | "private";
   expected_version?: number;
+};
+export type ReceiptInput = {
+  delivered_seq?: string;
+  read_seq?: string;
+  delivered_public_seq?: string;
+  read_public_seq?: string;
 };
 const scope = (actor: Actor) =>
   actor.kind === "visitor"
@@ -29,7 +36,7 @@ const hash = (input: unknown) =>
 const messageHash = (input: MessageInput) =>
   hash({
     body: input.body,
-    attachment_ids: input.attachment_ids,
+    attachment_ids: input.attachment_ids.toSorted(),
     visibility: input.visibility ?? "public",
   });
 const internalKeys = new Set([
@@ -103,6 +110,15 @@ export class ConversationsService {
       });
   }
 
+  private async messageImages(tx: TenantTx, messageId: string) {
+    return (
+      await tx.query(
+        "SELECT id,state,mime,byte_size,width,height,sha256,filename,rejection_code FROM attachments WHERE message_id=$1 AND state='attached' ORDER BY ordinal,id",
+        [messageId],
+      )
+    ).rows;
+  }
+
   private async event(
     tx: TenantTx,
     row: any,
@@ -151,10 +167,11 @@ export class ConversationsService {
     row: any,
     input: MessageInput,
   ) {
-    if (!input.body.trim() || [...input.body].length > 8000)
+    if (
+      (!input.body.trim() && !input.attachment_ids.length) ||
+      [...input.body].length > 8000
+    )
       throw new DomainError(422, "INVALID_MESSAGE");
-    if (input.attachment_ids.length)
-      throw new DomainError(422, "ATTACHMENTS_NOT_READY");
     if (actor.kind === "visitor" && input.visibility === "private")
       throw new DomainError(403, "FORBIDDEN");
     const visibility = input.visibility ?? "public",
@@ -179,6 +196,13 @@ export class ConversationsService {
         ],
       )
     ).rows[0];
+    message.attachments = await attachReadyImages(
+      tx,
+      actor,
+      row,
+      id,
+      input.attachment_ids,
+    );
     await tx.query(
       "INSERT INTO message_dedup(workspace_id,site_id,conversation_id,sender_scope,client_message_id,request_hash,message_id)VALUES($1,$2,$3,$4,$5,$6,$7)",
       [
@@ -194,7 +218,7 @@ export class ConversationsService {
     const result = await this.event(
       tx,
       row,
-      "message.created",
+      visibility === "private" ? "note.created" : "message.created",
       { message },
       visibility === "public",
     );
@@ -243,6 +267,7 @@ export class ConversationsService {
             ])
           ).rows[0];
           if (!message) throw new DomainError(410, "CONTENT_DELETED");
+          message.attachments = await this.messageImages(tx, message.id);
           return { conversation: row, message };
         }
         const active = (
@@ -305,6 +330,7 @@ export class ConversationsService {
             ])
           ).rows[0];
           if (!message) throw new DomainError(410, "CONTENT_DELETED");
+          message.attachments = await this.messageImages(tx, message.id);
           return { message, conversation: row };
         }
         if (current.kind === "member")
@@ -384,6 +410,253 @@ export class ConversationsService {
         next_cursor: rows.at(-1)?.[column] ?? cursor,
         has_more: rows.length === 200,
       };
+    });
+  }
+
+  async getMessages(
+    actor: Actor,
+    id: string,
+    input: { before_message_id?: string; limit?: number } = {},
+  ) {
+    const limit = input.limit ?? 50;
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+      throw new DomainError(422, "INVALID_LIMIT");
+    if (
+      input.before_message_id &&
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        input.before_message_id,
+      )
+    )
+      throw new DomainError(422, "INVALID_CURSOR");
+    return this.transaction(actor, async (tx, current) => {
+      await this.conversation(tx, current, id);
+      const publicOnly = current.kind === "visitor";
+      let before: string | null = null;
+      if (input.before_message_id) {
+        const row = (
+          await tx.query(
+            "SELECT seq FROM messages WHERE id=$1 AND conversation_id=$2 AND (NOT $3 OR visibility='public')",
+            [input.before_message_id, id, publicOnly],
+          )
+        ).rows[0];
+        if (!row) throw new DomainError(404, "NOT_FOUND");
+        before = row.seq;
+      }
+      const rows = (
+        await tx.query(
+          "SELECT * FROM messages WHERE conversation_id=$1 AND (NOT $2 OR visibility='public') AND ($3::bigint IS NULL OR seq<$3) ORDER BY seq DESC LIMIT $4",
+          [id, publicOnly, before, limit + 1],
+        )
+      ).rows;
+      const items = rows.slice(0, limit).reverse();
+      for (const message of items)
+        message.attachments = await this.messageImages(tx, message.id);
+      return {
+        items,
+        next_before_message_id:
+          rows.length > limit ? (items[0].id as string) : null,
+      };
+    });
+  }
+
+  async updateReceipts(actor: Actor, id: string, input: ReceiptInput) {
+    const member = actor.kind === "member";
+    const keys = member
+      ? (["delivered_seq", "read_seq"] as const)
+      : (["delivered_public_seq", "read_public_seq"] as const);
+    const valid = (value: unknown): value is string =>
+      typeof value === "string" &&
+      /^(0|[1-9][0-9]{0,18})$/.test(value) &&
+      BigInt(value) <= 9223372036854775807n;
+    const delivered = input[keys[0]],
+      read = input[keys[1]];
+    if (
+      Object.keys(input).some(
+        (key) => !(keys as readonly string[]).includes(key),
+      ) ||
+      !valid(delivered) ||
+      !valid(read) ||
+      BigInt(read) > BigInt(delivered)
+    )
+      throw new DomainError(422, "INVALID_RECEIPT");
+    return this.transaction(
+      actor,
+      async (tx, current) => {
+        const row = await this.conversation(tx, current, id, true);
+        const head = member
+          ? BigInt(row.next_seq) - 1n
+          : BigInt(row.last_public_seq);
+        if (BigInt(delivered) > head)
+          throw new DomainError(422, "INVALID_RECEIPT");
+        let publicDelivered = delivered,
+          publicRead = read;
+        if (member) {
+          const mapping = (
+            await tx.query(
+              "SELECT COALESCE(max(public_seq)FILTER(WHERE seq<=$2),0)::text AS delivered,COALESCE(max(public_seq)FILTER(WHERE seq<=$3),0)::text AS read FROM conversation_events WHERE conversation_id=$1",
+              [id, delivered, read],
+            )
+          ).rows[0];
+          publicDelivered = mapping.delivered;
+          publicRead = mapping.read;
+        }
+        await tx.query(
+          `INSERT INTO read_positions(workspace_id,site_id,conversation_id,reader_kind,reader_id,delivered_public_seq,read_public_seq,delivered_seq,read_seq)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+         ON CONFLICT(conversation_id,reader_kind,reader_id) DO UPDATE SET
+           delivered_public_seq=GREATEST(read_positions.delivered_public_seq,EXCLUDED.delivered_public_seq),
+           read_public_seq=GREATEST(read_positions.read_public_seq,EXCLUDED.read_public_seq),
+           delivered_seq=GREATEST(read_positions.delivered_seq,EXCLUDED.delivered_seq),
+           read_seq=GREATEST(read_positions.read_seq,EXCLUDED.read_seq)`,
+          [
+            tx.workspaceId,
+            row.site_id,
+            id,
+            member ? "member" : "visitor",
+            current.kind === "member"
+              ? current.membershipId
+              : current.visitorId,
+            publicDelivered,
+            publicRead,
+            member ? delivered : "0",
+            member ? read : "0",
+          ],
+        );
+        // A transient hint carries no receipt values, private cursor or identity.
+        await tx.query("SELECT pg_notify('osc_ephemeral',$1)", [
+          JSON.stringify({
+            workspace_id: tx.workspaceId,
+            conversation_id: id,
+            type: "receipt.updated",
+          }),
+        ]);
+      },
+      true,
+    );
+  }
+
+  getReceipts(actor: Actor, id: string) {
+    return this.transaction(actor, async (tx, current) => {
+      await this.conversation(tx, current, id);
+      const member = current.kind === "member";
+      const rows = (
+        await tx.query(
+          "SELECT * FROM read_positions WHERE conversation_id=$1",
+          [id],
+        )
+      ).rows;
+      const own = rows.find(
+        (row) =>
+          row.reader_kind === (member ? "member" : "visitor") &&
+          row.reader_id ===
+            (current.kind === "member"
+              ? current.membershipId
+              : current.visitorId),
+      );
+      const peerRows = rows.filter(
+        (row) => row.reader_kind === (member ? "visitor" : "member"),
+      );
+      const maximum = (key: string) =>
+        peerRows
+          .reduce(
+            (value, row) =>
+              BigInt(row[key]) > value ? BigInt(row[key]) : value,
+            0n,
+          )
+          .toString();
+      return {
+        peer: {
+          delivered_public_seq: maximum("delivered_public_seq"),
+          read_public_seq: maximum("read_public_seq"),
+        },
+        own: {
+          delivered_public_seq: own?.delivered_public_seq ?? "0",
+          read_public_seq: own?.read_public_seq ?? "0",
+          ...(member
+            ? {
+                delivered_seq: own?.delivered_seq ?? "0",
+                read_seq: own?.read_seq ?? "0",
+              }
+            : {}),
+        },
+      };
+    });
+  }
+
+  async updateTyping(
+    actor: Actor,
+    id: string,
+    input: { active: boolean; visibility?: "public" | "private" },
+  ) {
+    if (
+      typeof input.active !== "boolean" ||
+      (input.visibility && !["public", "private"].includes(input.visibility))
+    )
+      throw new DomainError(422, "INVALID_TYPING");
+    if (actor.kind === "visitor" && input.visibility === "private")
+      throw new DomainError(403, "FORBIDDEN");
+    return this.transaction(
+      actor,
+      async (tx, current) => {
+        const row = await this.conversation(tx, current, id);
+        const member = current.kind === "member";
+        const result = await tx.query(
+          `INSERT INTO typing_snapshots(workspace_id,site_id,conversation_id,reader_kind,reader_id,visitor_id,identity_version,audience,active,expires_at)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,now()+interval'10 seconds')
+         ON CONFLICT(conversation_id,reader_kind,reader_id) DO UPDATE SET audience=EXCLUDED.audience,active=EXCLUDED.active,expires_at=EXCLUDED.expires_at,updated_at=now()
+         WHERE typing_snapshots.updated_at<now()-interval'2 seconds' OR typing_snapshots.active IS DISTINCT FROM EXCLUDED.active OR typing_snapshots.audience IS DISTINCT FROM EXCLUDED.audience`,
+          [
+            tx.workspaceId,
+            row.site_id,
+            id,
+            member ? "member" : "visitor",
+            current.kind === "member"
+              ? current.membershipId
+              : current.sessionId,
+            current.kind === "visitor" ? current.visitorId : null,
+            current.kind === "visitor" ? current.identityVersion : null,
+            input.visibility === "private" ? "member" : "public",
+            input.active,
+          ],
+        );
+        if (result.rowCount)
+          await tx.query("SELECT pg_notify('osc_ephemeral',$1)", [
+            JSON.stringify({
+              workspace_id: tx.workspaceId,
+              conversation_id: id,
+              type: "typing.updated",
+            }),
+          ]);
+        await tx.query(
+          "DELETE FROM typing_snapshots WHERE expires_at<now()-interval'1 day'",
+        );
+      },
+      true,
+    );
+  }
+
+  getTyping(actor: Actor, id: string) {
+    return this.transaction(actor, async (tx, current) => {
+      await this.conversation(tx, current, id);
+      const result = (
+        await tx.query(
+          `SELECT EXISTS(SELECT 1 FROM typing_snapshots x WHERE x.conversation_id=$1 AND x.active AND x.expires_at>now()
+         AND (x.reader_kind<>$2 OR x.reader_id<>$3) AND ($4 OR (x.audience='public' AND x.reader_kind='member'))
+         AND ((x.reader_kind='member' AND EXISTS(SELECT 1 FROM memberships m WHERE m.id=x.reader_id AND m.state='active'))
+           OR (x.reader_kind='visitor' AND EXISTS(SELECT 1 FROM visitor_sessions s JOIN visitors v ON v.id=s.visitor_id AND v.site_id=s.site_id
+             WHERE s.id=x.reader_id AND s.visitor_id=x.visitor_id AND s.revoked_at IS NULL AND s.expires_at>now()
+             AND s.identity_version=x.identity_version AND v.identity_version=x.identity_version AND v.deleted_at IS NULL AND v.blocked_at IS NULL)))) AS peer`,
+          [
+            id,
+            current.kind,
+            current.kind === "member"
+              ? current.membershipId
+              : current.sessionId,
+            current.kind === "member",
+          ],
+        )
+      ).rows[0];
+      return { peer: result.peer as boolean };
     });
   }
   async assign(

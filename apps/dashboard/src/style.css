@@ -958,3 +958,137 @@ small {
   border-radius: 7px;
   background: white;
 }
+.inbox-filters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  margin: 12px 0;
+}
+.inbox-filters select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: white;
+  font: inherit;
+  font-size: 11px;
+}
+.public-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+}
+.unread-count {
+  display: inline-block;
+  background: #28694f;
+  color: white;
+  border-radius: 10px;
+  padding: 1px 6px;
+  font-size: 10px;
+}
+.bubble img {
+  display: block;
+  max-width: 100%;
+  max-height: 260px;
+  object-fit: contain;
+  border-radius: 8px;
+  margin: 7px 0;
+}
+.attachment-picker {
+  padding: 8px 0;
+  font-size: 11px;
+}
+.attachment-picker input {
+  display: block;
+  width: 100%;
+  margin: 6px 0;
+  font: inherit;
+}
+.attachment-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 3px;
+  padding: 4px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.attachment-item button {
+  border: 0;
+  background: transparent;
+}
+.contact-editor form {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0;
+}
+.contact-editor label {
+  display: grid;
+  gap: 5px;
+  font-size: 11px;
+}
+.contact-editor input {
+  max-width: 100%;
+  min-width: 0;
+}
+.contact-editor button,
+.template-preview button,
+.template-list button {
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: white;
+  font: inherit;
+  font-size: 11px;
+}
+.tag-options {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.template-preview {
+  border-top: 1px solid var(--line);
+  padding: 8px 18px;
+  font-size: 11px;
+}
+.template-preview > div:first-child {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+}
+.template-preview label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+.template-preview select {
+  min-width: 0;
+  width: 100%;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.template-preview p,
+.template-list p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.template-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+  gap: 16px;
+}
+.template-list article {
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.typing-status {
+  font-size: 11px;
+  color: var(--muted);
+  padding: 2px 18px;
+  margin: 0;
+}

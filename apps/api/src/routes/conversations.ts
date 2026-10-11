@@ -10,11 +10,15 @@ import {
 import { getMember, type AuthInstance } from "../plugins/auth.js";
 import { VisitorService } from "../../../../packages/domain/src/identity/visitor.js";
 import { ConversationsService } from "../../../../packages/domain/src/conversations/service.js";
+import {
+  InboxService,
+  type InboxFilters,
+} from "../../../../packages/domain/src/conversations/inbox.js";
 import { withTenant } from "../../../../packages/db/src/tenant-transaction.js";
 const Message = object({
   client_message_id: UUID,
-  body: Type.String({ minLength: 1, maxLength: 16000 }),
-  attachment_ids: Type.Array(UUID, { maxItems: 3 }),
+  body: Type.String({ maxLength: 16000 }),
+  attachment_ids: Type.Array(UUID, { maxItems: 3, uniqueItems: true }),
   visibility: Type.Optional(
     Type.Union([Type.Literal("public"), Type.Literal("private")]),
   ),
@@ -29,6 +33,25 @@ const WidgetParams = object({ id: UUID });
 const Cursor = object({
   cursor: Type.Optional(Type.String({ pattern: "^[0-9]{1,19}$" })),
 });
+const MessagePage = object({
+  before_message_id: Type.Optional(UUID),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+});
+const ReceiptCursor = Type.String({ pattern: "^(0|[1-9][0-9]{0,18})$" });
+const VisitorReceipt = object({
+  delivered_public_seq: ReceiptCursor,
+  read_public_seq: ReceiptCursor,
+});
+const MemberReceipt = object({
+  delivered_seq: ReceiptCursor,
+  read_seq: ReceiptCursor,
+});
+const Typing = object({
+  active: Type.Boolean(),
+  visibility: Type.Optional(
+    Type.Union([Type.Literal("public"), Type.Literal("private")]),
+  ),
+});
 export async function registerConversations(
   app: FastifyInstance,
   c: AppConfig,
@@ -38,7 +61,8 @@ export async function registerConversations(
   emailAvailable = false,
 ) {
   const visitors = new VisitorService(pool, authPool, c),
-    chat = new ConversationsService(pool);
+    chat = new ConversationsService(pool),
+    inbox = new InboxService(pool, c.hashingKey);
   const member = (req: FastifyRequest) =>
     getMember(
       auth,
@@ -150,18 +174,77 @@ export async function registerConversations(
         req.query.cursor ?? "0",
       ),
   );
+  app.get<{ Params: { id: string }; Querystring: Static<typeof MessagePage> }>(
+    "/api/v1/widget/conversations/:id/messages",
+    { schema: { params: WidgetParams, querystring: MessagePage } },
+    async (req) =>
+      chat.getMessages(await visitor(req), req.params.id, req.query),
+  );
+  app.get<{ Params: { id: string } }>(
+    "/api/v1/widget/conversations/:id/receipts",
+    { schema: { params: WidgetParams } },
+    async (req) => chat.getReceipts(await visitor(req), req.params.id),
+  );
+  app.post<{ Params: { id: string }; Body: Static<typeof VisitorReceipt> }>(
+    "/api/v1/widget/conversations/:id/receipts",
+    { schema: { params: WidgetParams, body: VisitorReceipt } },
+    async (req, reply) => {
+      await chat.updateReceipts(await visitor(req), req.params.id, req.body);
+      return reply.code(204).send();
+    },
+  );
+  app.get<{ Params: { id: string } }>(
+    "/api/v1/widget/conversations/:id/typing",
+    { schema: { params: WidgetParams } },
+    async (req) => chat.getTyping(await visitor(req), req.params.id),
+  );
+  app.post<{ Params: { id: string }; Body: Static<typeof Typing> }>(
+    "/api/v1/widget/conversations/:id/typing",
+    { schema: { params: WidgetParams, body: Typing } },
+    async (req, reply) => {
+      await chat.updateTyping(await visitor(req), req.params.id, req.body);
+      return reply.code(204).send();
+    },
+  );
   const prefix = "/api/v1/workspaces/:workspace_id/conversations";
-  app.get<{ Querystring: { status?: string } }>(
+  app.get<{
+    Querystring: Omit<InboxFilters, "assignee_id" | "tag_ids"> & {
+      assignee_id?: string;
+      tag_ids?: string;
+    };
+  }>(
     prefix,
-    { schema: { querystring: object({ status: Type.Optional(Status) }) } },
-    async (req) => ({
-      items: await chat.list(await member(req), req.query.status),
-    }),
+    {
+      schema: {
+        params: object({ workspace_id: UUID }),
+        querystring: object({
+          status: Type.Optional(Status),
+          site_id: Type.Optional(UUID),
+          assignee_id: Type.Optional(Type.Union([UUID, Type.Literal("none")])),
+          tag_ids: Type.Optional(
+            Type.String({ maxLength: 1900, pattern: "^[0-9a-fA-F,-]+$" }),
+          ),
+          search: Type.Optional(Type.String({ maxLength: 254 })),
+          limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+          cursor: Type.Optional(Type.String({ maxLength: 2048 })),
+        }),
+      },
+    },
+    async (req) => {
+      const { tag_ids, assignee_id, ...filters } = req.query;
+      return inbox.list(await member(req), {
+        ...filters,
+        ...(assignee_id === undefined
+          ? {}
+          : { assignee_id: assignee_id === "none" ? null : assignee_id }),
+        ...(tag_ids === undefined ? {} : { tag_ids: tag_ids.split(",") }),
+      });
+    },
   );
   app.get<{ Params: { workspace_id: string; id: string } }>(
     `${prefix}/:id`,
     { schema: { params: Params } },
-    async (req) => chat.getConversation(await member(req), req.params.id),
+    async (req) => inbox.get(await member(req), req.params.id),
   );
   app.get<{
     Params: { workspace_id: string; id: string };
@@ -184,6 +267,47 @@ export async function registerConversations(
         .send(
           await chat.sendMessage(await member(req), req.params.id, req.body),
         ),
+  );
+  app.get<{
+    Params: { workspace_id: string; id: string };
+    Querystring: Static<typeof MessagePage>;
+  }>(
+    `${prefix}/:id/messages`,
+    { schema: { params: Params, querystring: MessagePage } },
+    async (req) =>
+      chat.getMessages(await member(req), req.params.id, req.query),
+  );
+  app.get<{ Params: { workspace_id: string; id: string } }>(
+    `${prefix}/:id/receipts`,
+    { schema: { params: Params } },
+    async (req) => chat.getReceipts(await member(req), req.params.id),
+  );
+  app.post<{
+    Params: { workspace_id: string; id: string };
+    Body: Static<typeof MemberReceipt>;
+  }>(
+    `${prefix}/:id/receipts`,
+    { schema: { params: Params, body: MemberReceipt } },
+    async (req, reply) => {
+      await chat.updateReceipts(await member(req), req.params.id, req.body);
+      return reply.code(204).send();
+    },
+  );
+  app.get<{ Params: { workspace_id: string; id: string } }>(
+    `${prefix}/:id/typing`,
+    { schema: { params: Params } },
+    async (req) => chat.getTyping(await member(req), req.params.id),
+  );
+  app.post<{
+    Params: { workspace_id: string; id: string };
+    Body: Static<typeof Typing>;
+  }>(
+    `${prefix}/:id/typing`,
+    { schema: { params: Params, body: Typing } },
+    async (req, reply) => {
+      await chat.updateTyping(await member(req), req.params.id, req.body);
+      return reply.code(204).send();
+    },
   );
   app.post<{
     Params: { workspace_id: string; id: string };

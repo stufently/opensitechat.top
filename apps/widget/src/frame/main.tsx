@@ -1,6 +1,7 @@
 /** @jsxImportSource preact */
 import { render } from "preact";
 import { useState, useEffect, useRef, useCallback } from "preact/hooks";
+import { ImagePicker, PrivateImage, type ImageAttachment } from "./images.js";
 import "./style.css";
 const params = new URLSearchParams(location.search),
   continuation = params.get("continuation") === "1",
@@ -8,6 +9,21 @@ const params = new URLSearchParams(location.search),
 let siteKey = params.get("site") ?? "";
 const texts = {
   en: {
+    image: "Image attachment",
+    loadingImage: "Loading image…",
+    imageUnavailable: "Image unavailable — retry",
+    attachImage: "Attach image",
+    uploading: "Uploading…",
+    imageUploadFailed:
+      "Upload failed. Up to three JPEG, PNG or WebP images, 5 MiB each.",
+    imageReady: "Ready",
+    imageRejected: "Rejected image",
+    imageProcessing: "Processing…",
+    removeImage: "Remove image",
+    previousMessages: "Previous messages",
+    typing: "Typing…",
+    read: "Read",
+    delivered: "Delivered",
     title: "How can we help?",
     greeting: "Leave us a message. We’ll be happy to help.",
     placeholder: "Write a message…",
@@ -33,6 +49,21 @@ const texts = {
     emailFailed: "We could not send a link. Please try again later.",
   },
   ru: {
+    image: "Изображение",
+    loadingImage: "Загружаем изображение…",
+    imageUnavailable: "Изображение недоступно — повторить",
+    attachImage: "Прикрепить изображение",
+    uploading: "Загружаем…",
+    imageUploadFailed:
+      "Не удалось загрузить. До трёх JPEG, PNG или WebP, до 5 МиБ каждое.",
+    imageReady: "Готово",
+    imageRejected: "Изображение отклонено",
+    imageProcessing: "Обрабатываем…",
+    removeImage: "Убрать изображение",
+    previousMessages: "Предыдущие сообщения",
+    typing: "Печатает…",
+    read: "Прочитано",
+    delivered: "Доставлено",
     title: "Чем можем помочь?",
     greeting: "Напишите нам — будем рады помочь.",
     placeholder: "Напишите сообщение…",
@@ -63,6 +94,7 @@ type Command = {
   body: string;
   create_key: string;
   conversation_id?: string;
+  attachment_ids?: string[];
 };
 function validPending(value: any): value is Command {
   return (
@@ -71,6 +103,14 @@ function validPending(value: any): value is Command {
     [...value.body].length <= 8000 &&
     /^[0-9a-f-]{36}$/i.test(value.client_message_id) &&
     /^[0-9a-f-]{36}$/i.test(value.create_key) &&
+    (!value.attachment_ids ||
+      (Array.isArray(value.attachment_ids) &&
+        value.attachment_ids.length <= 3 &&
+        new Set(value.attachment_ids).size === value.attachment_ids.length &&
+        value.attachment_ids.every(
+          (id: unknown) =>
+            typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id),
+        ))) &&
     (!value.conversation_id || /^[0-9a-f-]{36}$/i.test(value.conversation_id))
   );
 }
@@ -98,12 +138,21 @@ function Widget() {
       navigator.language.startsWith("ru") ? "ru" : "en",
     ),
     [body, setBody] = useState(""),
+    [images, setImages] = useState<ImageAttachment[]>([]),
+    [uploadingImage, setUploadingImage] = useState(false),
     [messages, setMessages] = useState<any[]>([]),
+    [olderMessages, setOlderMessages] = useState<any[]>([]),
+    [historyDone, setHistoryDone] = useState(false),
+    [historyBusy, setHistoryBusy] = useState(false),
+    [historyError, setHistoryError] = useState(false),
     [pending, setPending] = useState<Command>(),
     [sending, setSending] = useState(false),
     [failed, setFailed] = useState(false),
     [unavailable, setUnavailable] = useState(false),
     [connected, setConnected] = useState(false);
+  const [peerTyping, setPeerTyping] = useState(false),
+    [peerRead, setPeerRead] = useState("0"),
+    [peerDelivered, setPeerDelivered] = useState("0");
   const [ephemeral, setEphemeral] = useState(continuation),
     [separate, setSeparate] = useState(false);
   const [emailAvailable, setEmailAvailable] = useState(false),
@@ -117,7 +166,7 @@ function Widget() {
     activeToken = useRef<string | undefined>(undefined),
     busy = useRef(false),
     catchUpAgain = useRef(false),
-    deliveryBusy = useRef(false),
+    deliveryBusy = useRef<string | undefined>(undefined),
     ws = useRef<WebSocket | undefined>(undefined),
     bottom = useRef<HTMLDivElement>(null);
   const t = texts[language];
@@ -130,8 +179,19 @@ function Widget() {
     conversation.current = undefined;
     cursor.current = "0";
     setMessages([]);
+    setOlderMessages([]);
+    setHistoryDone(false);
+    setHistoryBusy(false);
+    setHistoryError(false);
     setPending(undefined);
     setBody("");
+    setImages([]);
+    setUploadingImage(false);
+    setPeerTyping(false);
+    setPeerRead("0");
+    setPeerDelivered("0");
+    setSending(false);
+    deliveryBusy.current = undefined;
     setFailed(false);
     setContactName("");
     setContactEmail("");
@@ -146,32 +206,26 @@ function Widget() {
         ...options,
         credentials: "omit",
         headers: {
-          "Content-Type": "application/json",
+          ...(options.body instanceof FormData
+            ? {}
+            : { "Content-Type": "application/json" }),
           Authorization: `Bearer ${requestToken}`,
           ...options.headers,
         },
       });
-      const data = await response.json();
+      const data = response.status === 204 ? null : await response.json();
       if (activeToken.current !== requestToken)
         throw new Error("SESSION_CHANGED");
       if (!response.ok) {
         if (response.status === 401) {
-          activeToken.current = undefined;
-          setValidated(false);
-          setToken(undefined);
-          conversation.current = undefined;
-          cursor.current = "0";
-          setMessages([]);
-          setPending(undefined);
-          setBody("");
-          ws.current?.close();
+          clearIdentity();
           parentMessage({ type: "osc:renew" });
         }
         throw new Error(data?.error?.code ?? "UNAVAILABLE");
       }
       return data;
     },
-    [],
+    [clearIdentity],
   );
   const catchUp = useCallback(
     async function catchUp() {
@@ -215,8 +269,9 @@ function Widget() {
   );
   const deliver = useCallback(
     async (command: Command) => {
-      if (deliveryBusy.current || !activeToken.current) return;
-      deliveryBusy.current = true;
+      const sessionToken = activeToken.current;
+      if (!sessionToken || deliveryBusy.current === sessionToken) return;
+      deliveryBusy.current = sessionToken;
       setSending(true);
       setFailed(false);
       try {
@@ -228,7 +283,7 @@ function Widget() {
                 body: JSON.stringify({
                   client_message_id: command.client_message_id,
                   body: command.body,
-                  attachment_ids: [],
+                  attachment_ids: command.attachment_ids ?? [],
                 }),
               },
             )
@@ -239,7 +294,7 @@ function Widget() {
                 first_message: {
                   client_message_id: command.client_message_id,
                   body: command.body,
-                  attachment_ids: [],
+                  attachment_ids: command.attachment_ids ?? [],
                 },
               }),
             });
@@ -260,16 +315,19 @@ function Widget() {
         }
         setPending(undefined);
         setBody("");
+        setImages([]);
         parentMessage({
           type: "osc:accepted",
           client_message_id: command.client_message_id,
+          session_token: sessionToken,
         });
         await catchUp();
       } catch {
-        setFailed(true);
+        if (activeToken.current === sessionToken) setFailed(true);
       } finally {
-        setSending(false);
-        deliveryBusy.current = false;
+        if (activeToken.current === sessionToken) setSending(false);
+        if (deliveryBusy.current === sessionToken)
+          deliveryBusy.current = undefined;
       }
     },
     [request, catchUp],
@@ -345,6 +403,23 @@ function Widget() {
         setEphemeral(p.storage_available === false);
         setUnavailable(false);
         if (validPending(p.pending)) setPending(p.pending);
+        if (
+          p.draft &&
+          typeof p.draft.body === "string" &&
+          [...p.draft.body].length <= 8000 &&
+          Array.isArray(p.draft.images) &&
+          p.draft.images.length <= 3 &&
+          p.draft.images.every(
+            (x: any) =>
+              /^[0-9a-f-]{36}$/i.test(x?.id) &&
+              ["processing", "ready", "rejected", "uploading"].includes(
+                x.state,
+              ),
+          )
+        ) {
+          setBody(p.draft.body);
+          setImages(p.draft.images);
+        }
       }
       if (p?.type === "osc:unavailable") setUnavailable(true);
     };
@@ -403,6 +478,17 @@ function Widget() {
           if (!alive || activeToken.current !== token) return;
           const p = JSON.parse(e.data);
           if (p.type === "ready") setConnected(true);
+          if (p.type === "typing.updated") setPeerTyping(p.active === true);
+          if (p.type === "receipt.updated") {
+            setPeerRead((old) =>
+              BigInt(p.read_public_seq) > BigInt(old) ? p.read_public_seq : old,
+            );
+            setPeerDelivered((old) =>
+              BigInt(p.delivered_public_seq) > BigInt(old)
+                ? p.delivered_public_seq
+                : old,
+            );
+          }
           if (p.type === "cursor") void catchUp();
         };
         socket.onclose = () => {
@@ -452,9 +538,74 @@ function Widget() {
     return () => removeEventListener("online", onOnline);
   }, [pending, validated, deliver]);
   useEffect(() => {
-    if (opened && (messages.length > 0 || pending || contactOpen))
+    if (!token || !validated) return;
+    parentMessage({
+      type: "osc:draft",
+      session_token: token,
+      draft: { body, images },
+    });
+  }, [token, validated, body, images]);
+  useEffect(() => {
+    if (!token || !conversation.current || !messages.length) return;
+    const acknowledge = () => {
+      const value = cursor.current;
+      if (conversation.current)
+        void request(`/conversations/${conversation.current.id}/receipts`, {
+          method: "POST",
+          body: JSON.stringify({
+            delivered_public_seq: value,
+            read_public_seq: opened && !document.hidden ? value : "0",
+          }),
+        }).catch(() => {});
+    };
+    acknowledge();
+    document.addEventListener("visibilitychange", acknowledge);
+    return () => document.removeEventListener("visibilitychange", acknowledge);
+  }, [messages, opened, token, request]);
+  useEffect(() => {
+    if (!token || !conversation.current || pending) return;
+    const timer = setTimeout(
+      () =>
+        void request(`/conversations/${conversation.current.id}/typing`, {
+          method: "POST",
+          body: JSON.stringify({ active: Boolean(body.trim()) && opened }),
+        }).catch(() => {}),
+      400,
+    );
+    return () => clearTimeout(timer);
+  }, [body, opened, token, pending, request]);
+  const lastMessageId = messages.at(-1)?.id;
+  useEffect(() => {
+    if (opened && (lastMessageId || pending || contactOpen))
       bottom.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length, pending, opened, contactOpen]);
+  }, [lastMessageId, pending, opened, contactOpen]);
+  const historyMessages = [
+    ...new Map([...olderMessages, ...messages].map((m) => [m.id, m])).values(),
+  ].sort((a, b) =>
+    BigInt(a.public_seq) < BigInt(b.public_seq)
+      ? -1
+      : BigInt(a.public_seq) > BigInt(b.public_seq)
+        ? 1
+        : 0,
+  );
+  async function loadPrevious() {
+    if (!conversation.current || !historyMessages.length || historyBusy) return;
+    const owner = activeToken.current;
+    setHistoryBusy(true);
+    setHistoryError(false);
+    try {
+      const page = await request(
+        `/conversations/${conversation.current.id}/messages?before_message_id=${historyMessages[0].id}&limit=50`,
+      );
+      if (owner !== activeToken.current) return;
+      setOlderMessages((old) => [...page.items, ...old]);
+      setHistoryDone(page.next_before_message_id === null);
+    } catch {
+      if (owner === activeToken.current) setHistoryError(true);
+    } finally {
+      if (owner === activeToken.current) setHistoryBusy(false);
+    }
+  }
   function toggle(open: boolean) {
     setOpened(open);
     parentMessage({ type: "osc:open", open });
@@ -512,19 +663,47 @@ function Widget() {
             {t.unavailable}
           </div>
         )}
-        {messages.map((m) => (
+        {!!historyMessages.length && !historyDone && (
+          <button
+            type="button"
+            disabled={historyBusy}
+            onClick={() => void loadPrevious()}
+          >
+            {t.previousMessages}
+          </button>
+        )}
+        {historyError && <p role="alert">{t.unavailable}</p>}
+        {historyMessages.map((m) => (
           <article
             className={`message ${m.sender_kind === "visitor" ? "visitor" : "team"}`}
             key={m.id}
           >
             {m.sender_kind === "ai" && <small>AI</small>}
             <p>{m.body}</p>
+            {token &&
+              m.attachments?.map((image: ImageAttachment) => (
+                <PrivateImage
+                  key={image.id}
+                  id={image.id}
+                  token={token}
+                  t={t}
+                />
+              ))}
             <time>
               {new Date(m.created_at).toLocaleTimeString(language, {
                 hour: "2-digit",
                 minute: "2-digit",
               })}
             </time>
+            {m.sender_kind === "visitor" &&
+              m.public_seq &&
+              BigInt(m.public_seq) <= BigInt(peerDelivered) && (
+                <small>
+                  {BigInt(m.public_seq) <= BigInt(peerRead)
+                    ? t.read
+                    : t.delivered}
+                </small>
+              )}
           </article>
         ))}
         {pending &&
@@ -598,6 +777,11 @@ function Widget() {
           </form>
         )}
         <div ref={bottom} />
+        {peerTyping && (
+          <p role="status" className="typing-status">
+            {t.typing}
+          </p>
+        )}
       </div>
       <form
         onSubmit={(e) => {
@@ -606,15 +790,23 @@ function Widget() {
             void deliver(pending);
             return;
           }
-          if (!body.trim() || [...body].length > 8000 || !token) return;
+          if (
+            (!body.trim() && !images.length) ||
+            [...body].length > 8000 ||
+            !token ||
+            uploadingImage ||
+            images.some((x) => x.state !== "ready")
+          )
+            return;
           const command = {
             client_message_id: crypto.randomUUID(),
             body,
             create_key: crypto.randomUUID(),
             conversation_id: conversation.current?.id,
+            attachment_ids: images.map((x) => x.id),
           };
           setPending(command);
-          parentMessage({ type: "osc:pending", command });
+          parentMessage({ type: "osc:pending", command, session_token: token });
           void deliver(command);
         }}
       >
@@ -631,15 +823,29 @@ function Widget() {
           type="submit"
           disabled={
             sending ||
+            uploadingImage ||
+            (!pending && images.some((x) => x.state !== "ready")) ||
             unavailable ||
             !token ||
-            (!pending && !body.trim()) ||
+            (!pending && !body.trim() && !images.length) ||
             [...body].length > 8000
           }
         >
           {failed ? t.retry : t.send} <span aria-hidden="true">↗</span>
         </button>
       </form>
+      {token && (
+        <ImagePicker
+          key={token}
+          items={images}
+          onChange={setImages}
+          request={request}
+          conversationId={conversation.current?.id}
+          disabled={Boolean(pending) || sending || !validated}
+          onBusyChange={setUploadingImage}
+          t={t}
+        />
+      )}
       <footer>
         {emailAvailable && (
           <button

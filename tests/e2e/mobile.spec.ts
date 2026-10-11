@@ -5,7 +5,7 @@ test("Russian mobile dashboard keeps navigation and published knowledge usable",
 }) => {
   const f = await (await request.get("http://localhost:6433/fixture")).json();
   const context = await browser.newContext({
-    viewport: { width: 390, height: 844 },
+    viewport: { width: 320, height: 844 },
     locale: "ru-RU",
   });
   const page = await context.newPage();
@@ -40,6 +40,6 @@ test("Russian mobile dashboard keeps navigation and published knowledge usable",
       ),
     ).toBe(true);
   } finally {
-    await context.close();
+    await context.close().catch(() => {});
   }
 });

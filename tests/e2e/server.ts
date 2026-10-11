@@ -2,8 +2,7 @@ import { createServer } from "node:http";
 import { randomUUID, createHmac } from "node:crypto";
 import { Pool } from "pg";
 import { buildApp } from "../../apps/api/src/app.js";
-import { testConfig } from "../../packages/test-support/src/config.js";
-import { migrate } from "../../packages/db/src/migrate.js";
+import { attachmentDatabase } from "../fixtures/attachment-database.js";
 import { memberFixture } from "../../packages/test-support/src/fixtures.js";
 import { WorkspacesService } from "../../packages/domain/src/workspaces/service.js";
 import { KnowledgeService } from "../../packages/domain/src/knowledge/service.js";
@@ -11,20 +10,21 @@ import { VisitorService } from "../../packages/domain/src/identity/visitor.js";
 import { canonicalAssertion } from "../../packages/domain/src/identity/assertions.js";
 import { AIService } from "../../packages/domain/src/ai/service.js";
 import type { AIProvider } from "../../packages/domain/src/ports/ai-provider.js";
+import { startAttachmentWorker } from "../../apps/worker/src/handlers/attachments.js";
+import { createStorage } from "../../apps/api/src/storage.js";
+import { mkdtemp, chmod, rm } from "node:fs/promises";
 process.env.TMPDIR = "/var/tmp";
+const database = attachmentDatabase();
 const c = {
-  ...testConfig(),
+  ...database.config,
   publicUrl: "http://localhost:6432",
   widgetUrl: "http://localhost:6432",
   port: 6432,
+  storagePath: await mkdtemp("/var/tmp/osc-browser-files-"),
 };
-await migrate(c.migrationUrl, [
-  c.tenantUrl,
-  c.authUrl,
-  c.jobUrl,
-  c.realtimeUrl,
-]);
-const owner = await memberFixture(),
+await chmod(c.storagePath, 0o700);
+await database.start();
+const owner = await memberFixture("owner", undefined, c),
   pool = new Pool({ connectionString: c.tenantUrl });
 const site = await new WorkspacesService(pool).createSite(owner.actor, {
   name: "Browser test",
@@ -81,6 +81,13 @@ const app = await buildApp(c, providers, {
   },
 });
 await app.listen({ port: 6432, host: "127.0.0.1" });
+const attachmentTenant = new Pool({ connectionString: c.tenantUrl, max: 4 }),
+  attachmentJobs = new Pool({ connectionString: c.jobUrl, max: 2 });
+const attachmentWorker = startAttachmentWorker(
+  attachmentTenant,
+  attachmentJobs,
+  createStorage(c),
+);
 const website = createServer((req, res) => {
   res.setHeader(
     "Content-Type",
@@ -126,5 +133,10 @@ for (const signal of ["SIGTERM", "SIGINT"] as const)
   process.once(signal, async () => {
     website.close();
     await app.close();
+    await attachmentWorker.stop();
+    await attachmentTenant.end();
+    await attachmentJobs.end();
+    await database.stop();
+    await rm(c.storagePath, { recursive: true, force: true });
     process.exit(0);
   });
