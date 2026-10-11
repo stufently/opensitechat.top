@@ -1,5 +1,6 @@
 import Fastify from "fastify";
 import { createCLIProviders } from "../../../packages/adapters/src/ai/profiles.js";
+import { createSMTPVisitorMail } from "../../../packages/adapters/src/mail/smtp.js";
 import { AIService } from "../../../packages/domain/src/ai/service.js";
 import type { AIProvider } from "../../../packages/domain/src/ports/ai-provider.js";
 import { registerAI } from "./routes/ai.js";
@@ -19,7 +20,7 @@ import { schemaReady } from "../../../packages/db/src/migrate.js";
 export async function buildApp(
   config: AppConfig,
   providers: Map<string, AIProvider> = createCLIProviders(config),
-  mailAdapter?: VisitorMailAdapter,
+  mailAdapter: VisitorMailAdapter | undefined = createSMTPVisitorMail(config),
 ) {
   const app = Fastify({
     logger: config.log
@@ -99,7 +100,14 @@ export async function buildApp(
       throw new DomainError(403, "INVALID_ORIGIN");
   });
   await registerAdministration(app, auth, authPool, pool);
-  await registerConversations(app, config, auth, authPool, pool);
+  await registerConversations(
+    app,
+    config,
+    auth,
+    authPool,
+    pool,
+    Boolean(mailAdapter),
+  );
   await registerVisitorIdentity(app, config, auth, authPool, pool, mailAdapter);
   const ai = new AIService(pool, providers);
   await registerAI(app, auth, authPool, pool, ai);

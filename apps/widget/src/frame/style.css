@@ -203,6 +203,34 @@ button {
   text-align: center;
   font-size: 9px;
 }
+.widget footer button {
+  border: 0;
+  background: transparent;
+  color: #51674a;
+  padding: 4px;
+  font-size: 10px;
+  cursor: pointer;
+}
+.widget .contact-form {
+  margin: 0;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  font-size: 12px;
+}
+.contact-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.contact-form input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #dde6d4;
+  border-radius: 6px;
+  padding: 8px;
+}
 .widget footer a {
   color: #a0ac96;
   text-decoration: none;

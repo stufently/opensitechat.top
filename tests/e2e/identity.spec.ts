@@ -41,9 +41,17 @@ test("identify rotates history; reset clears other tabs; email scanners do not c
     await expect(
       otherFrame.getByText("IDENTITY PRIVATE HISTORY", { exact: true }),
     ).toBeVisible();
-    await page.evaluate(() =>
-      (window as any).OpenSiteChat.requestEmailLink("browser@example.test"),
-    );
+    await frame.getByRole("button", { name: "Continue by email" }).click();
+    await frame
+      .getByRole("textbox", { name: "Name (optional)" })
+      .fill("Browser Visitor");
+    await frame
+      .getByRole("textbox", { name: "Email", exact: true })
+      .fill("browser@example.test");
+    await frame.getByRole("button", { name: "Email me a link" }).click();
+    await expect(
+      frame.getByText("Check your inbox for a one-time link.", { exact: true }),
+    ).toBeVisible();
     const links = await (
         await request.get("http://localhost:6433/mailbox")
       ).json(),

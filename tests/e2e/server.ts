@@ -90,7 +90,7 @@ const website = createServer((req, res) => {
   if (req.url === "/assertion") {
     const value = {
       site_key: site.public_key,
-      external_user_id: "browser-user",
+      external_user_id: `browser-user-${randomUUID()}`,
       exp: Math.floor(Date.now() / 1000) + 120,
       nonce: randomUUID(),
     };

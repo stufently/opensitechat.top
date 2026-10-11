@@ -25,6 +25,12 @@ const texts = {
     ephemeral:
       "This browser cannot save your chat session. Keep this tab open.",
     separate: "Your previous conversation remains separate from this account.",
+    continueEmail: "Continue by email",
+    contactName: "Name (optional)",
+    email: "Email",
+    emailLink: "Email me a link",
+    emailSent: "Check your inbox for a one-time link.",
+    emailFailed: "We could not send a link. Please try again later.",
   },
   ru: {
     title: "Чем можем помочь?",
@@ -44,6 +50,12 @@ const texts = {
     ephemeral:
       "Браузер не сохраняет сессию чата. Оставьте эту вкладку открытой.",
     separate: "Предыдущая переписка осталась отдельно от этой учётной записи.",
+    continueEmail: "Продолжить по email",
+    contactName: "Имя (необязательно)",
+    email: "Email",
+    emailLink: "Отправить ссылку",
+    emailSent: "Проверьте почту: вам отправлена одноразовая ссылка.",
+    emailFailed: "Не удалось отправить ссылку. Попробуйте позже.",
   },
 };
 type Command = {
@@ -94,10 +106,17 @@ function Widget() {
     [connected, setConnected] = useState(false);
   const [ephemeral, setEphemeral] = useState(continuation),
     [separate, setSeparate] = useState(false);
+  const [emailAvailable, setEmailAvailable] = useState(false),
+    [contactOpen, setContactOpen] = useState(false),
+    [contactName, setContactName] = useState(""),
+    [contactEmail, setContactEmail] = useState(""),
+    [contactBusy, setContactBusy] = useState(false),
+    [contactResult, setContactResult] = useState<"success" | "error">();
   const conversation = useRef<any>(undefined),
     cursor = useRef("0"),
     activeToken = useRef<string | undefined>(undefined),
     busy = useRef(false),
+    catchUpAgain = useRef(false),
     deliveryBusy = useRef(false),
     ws = useRef<WebSocket | undefined>(undefined),
     bottom = useRef<HTMLDivElement>(null);
@@ -106,12 +125,18 @@ function Widget() {
     activeToken.current = undefined;
     setToken(undefined);
     setValidated(false);
+    setConnected(false);
+    catchUpAgain.current = false;
     conversation.current = undefined;
     cursor.current = "0";
     setMessages([]);
     setPending(undefined);
     setBody("");
     setFailed(false);
+    setContactName("");
+    setContactEmail("");
+    setContactOpen(false);
+    setContactResult(undefined);
     ws.current?.close();
   }, []);
   const request = useCallback(
@@ -148,32 +173,46 @@ function Widget() {
     },
     [],
   );
-  const catchUp = useCallback(async () => {
-    if (!conversation.current || busy.current || !activeToken.current) return;
-    busy.current = true;
-    try {
-      let more = true,
-        rounds = 0;
-      while (more && rounds++ < 10) {
-        const history = await request(
-          `/conversations/${conversation.current.id}/events?cursor=${cursor.current}`,
-        );
-        cursor.current = history.next_cursor;
-        more = history.has_more;
-        setMessages((old) => {
-          const byId = new Map(old.map((m) => [m.id, m]));
-          for (const e of history.items)
-            if (e.type === "message.created" && e.payload.message)
-              byId.set(e.payload.message.id, e.payload.message);
-          return [...byId.values()].slice(-200);
-        });
+  const catchUp = useCallback(
+    async function catchUp() {
+      if (!conversation.current || !activeToken.current) return;
+      if (busy.current) {
+        catchUpAgain.current = true;
+        return;
       }
-    } catch {
-      setConnected(false);
-    } finally {
-      busy.current = false;
-    }
-  }, [request]);
+      const sessionToken = activeToken.current;
+      busy.current = true;
+      catchUpAgain.current = false;
+      try {
+        let more = true,
+          rounds = 0;
+        while (more && rounds++ < 10) {
+          const history = await request(
+            `/conversations/${conversation.current.id}/events?cursor=${cursor.current}`,
+          );
+          cursor.current = history.next_cursor;
+          more = history.has_more;
+          setMessages((old) => {
+            const byId = new Map(old.map((m) => [m.id, m]));
+            for (const e of history.items)
+              if (e.type === "message.created" && e.payload.message)
+                byId.set(e.payload.message.id, e.payload.message);
+            return [...byId.values()].slice(-200);
+          });
+        }
+        if (more) catchUpAgain.current = true;
+      } catch {
+        if (activeToken.current === sessionToken) setConnected(false);
+      } finally {
+        busy.current = false;
+        if (catchUpAgain.current) {
+          catchUpAgain.current = false;
+          void catchUp();
+        }
+      }
+    },
+    [request],
+  );
   const deliver = useCallback(
     async (command: Command) => {
       if (deliveryBusy.current || !activeToken.current) return;
@@ -318,11 +357,13 @@ function Widget() {
   useEffect(() => {
     if (!token) return;
     let alive = true,
-      timer: ReturnType<typeof setInterval> | undefined,
-      reconnect: ReturnType<typeof setTimeout> | undefined;
+      reconnect: ReturnType<typeof setTimeout> | undefined,
+      config: any,
+      initialized = false;
+    setConnected(false);
     async function connect() {
       try {
-        const config = await request("/config");
+        config ??= await request("/config");
         if (!alive) return;
         if (
           config.site.public_key !== siteKey ||
@@ -333,16 +374,21 @@ function Widget() {
         }
         setValidated(true);
         setSite(config.site);
+        setEmailAvailable(config.capabilities?.email_continuation === true);
         setLanguage(config.site.default_locale === "ru" ? "ru" : "en");
-        const active = await request("/conversations/active");
-        if (active.conversation) {
-          conversation.current = active.conversation;
-          cursor.current =
-            BigInt(active.conversation.last_public_seq) > 200n
-              ? String(BigInt(active.conversation.last_public_seq) - 200n)
-              : "0";
-          await catchUp();
+        if (!initialized) {
+          const active = await request("/conversations/active");
+          if (active.conversation) {
+            conversation.current = active.conversation;
+            cursor.current =
+              BigInt(active.conversation.last_public_seq) > 200n
+                ? String(BigInt(active.conversation.last_public_seq) - 200n)
+                : "0";
+            await catchUp();
+          }
+          initialized = true;
         }
+        if (!alive || activeToken.current !== token) return;
         const socket = new WebSocket(config.websocket_url);
         ws.current = socket;
         socket.onopen = () =>
@@ -354,28 +400,47 @@ function Widget() {
             }),
           );
         socket.onmessage = (e) => {
+          if (!alive || activeToken.current !== token) return;
           const p = JSON.parse(e.data);
           if (p.type === "ready") setConnected(true);
           if (p.type === "cursor") void catchUp();
         };
         socket.onclose = () => {
+          if (!alive) return;
           setConnected(false);
           if (alive) reconnect = setTimeout(() => void connect(), 2500);
         };
       } catch {
+        if (!alive || activeToken.current !== token) return;
         setConnected(false);
         if (alive) reconnect = setTimeout(() => void connect(), 2500);
       }
     }
     void connect();
-    timer = setInterval(() => void catchUp(), 5000);
     return () => {
       alive = false;
-      clearInterval(timer);
       clearTimeout(reconnect);
       ws.current?.close();
     };
   }, [token, request, catchUp]);
+  useEffect(() => {
+    if (!token || !opened) return;
+    if (connected) {
+      void catchUp();
+      return;
+    }
+    let alive = true,
+      timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      await catchUp();
+      if (alive) timer = setTimeout(poll, document.hidden ? 30000 : 5000);
+    }
+    timer = setTimeout(poll, document.hidden ? 30000 : 5000);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [token, opened, connected, catchUp]);
   useEffect(() => {
     if (pending && token && validated && !failed) void deliver(pending);
   }, [pending, token, validated, failed, deliver]);
@@ -387,9 +452,9 @@ function Widget() {
     return () => removeEventListener("online", onOnline);
   }, [pending, validated, deliver]);
   useEffect(() => {
-    if (opened && (messages.length > 0 || pending))
+    if (opened && (messages.length > 0 || pending || contactOpen))
       bottom.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length, pending, opened]);
+  }, [messages.length, pending, opened, contactOpen]);
   function toggle(open: boolean) {
     setOpened(open);
     parentMessage({ type: "osc:open", open });
@@ -471,6 +536,67 @@ function Widget() {
               <small>{failed ? t.failed : t.pending}</small>
             </article>
           )}
+        {contactOpen && (
+          <form
+            className="contact-form"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (contactBusy) return;
+              setContactBusy(true);
+              setContactResult(undefined);
+              try {
+                await request("/contact", {
+                  method: "PATCH",
+                  body: JSON.stringify({
+                    display_name: contactName || null,
+                    email: contactEmail,
+                  }),
+                });
+                await request("/email/request", {
+                  method: "POST",
+                  body: JSON.stringify({
+                    email: contactEmail,
+                    purpose: "continuation",
+                  }),
+                });
+                setContactResult("success");
+              } catch {
+                setContactResult("error");
+              } finally {
+                setContactBusy(false);
+              }
+            }}
+          >
+            <label>
+              {t.contactName}
+              <input
+                value={contactName}
+                maxLength={120}
+                onInput={(e) => setContactName(e.currentTarget.value)}
+                disabled={contactBusy}
+              />
+            </label>
+            <label>
+              {t.email}
+              <input
+                type="email"
+                value={contactEmail}
+                required
+                maxLength={254}
+                onInput={(e) => setContactEmail(e.currentTarget.value)}
+                disabled={contactBusy}
+              />
+            </label>
+            <button type="submit" disabled={contactBusy || !validated}>
+              {t.emailLink}
+            </button>
+            {contactResult && (
+              <p role="status">
+                {t[contactResult === "success" ? "emailSent" : "emailFailed"]}
+              </p>
+            )}
+          </form>
+        )}
         <div ref={bottom} />
       </div>
       <form
@@ -515,6 +641,32 @@ function Widget() {
         </button>
       </form>
       <footer>
+        {emailAvailable && (
+          <button
+            type="button"
+            disabled={!validated || sending || contactBusy}
+            onClick={async () => {
+              if (contactOpen) {
+                setContactOpen(false);
+                return;
+              }
+              setContactOpen(true);
+              setContactBusy(true);
+              setContactResult(undefined);
+              try {
+                const contact = await request("/contact");
+                setContactName(contact.display_name ?? "");
+                setContactEmail(contact.email ?? "");
+              } catch {
+                /* Optional fields remain editable if the read fails. */
+              } finally {
+                setContactBusy(false);
+              }
+            }}
+          >
+            {t.continueEmail}
+          </button>
+        )}
         {!continuation && (
           <button
             type="button"

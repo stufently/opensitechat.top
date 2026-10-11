@@ -1,0 +1,11 @@
+# Queue/realtime: условное решение до нагрузочного gate
+
+2026-10-11. PostgreSQL outbox, pg-boss12.37.1 и metadata-only LISTEN/NOTIFY остаются прототипом. Production принятие требует полного профиля spec§12 на4vCPU/8GiB, а не только unit tests или короткого smoke.
+
+Первый60s smoke на commit70e875e:1000 visitor/50 staff sockets,100 workspaces,1m messages,50k chunks,20 messages/sec. Все1200 messages получили ACK и были прочитаны через authoritative HTTP; потерь и дублей committed messages не обнаружено. Пороговый результат FAIL: ACKp95=710ms,deliveryp95=1847ms,queue start max58579ms;29 из1200 queue jobs started к завершению измерения. Перезапуски API/worker и LISTEN reconnect выполнены. Raw artifacts сохраняет отдельный нагрузочный стенд; этот краткий итог не заменяет его manifest и полный30-minute gate.
+
+Отдельная real-PG regression подтвердила причину queue backlog: default batchSize1 и polling2s запускают только3 из20 доступных events за4.5s. Worker получает bounded batch100, два локальных обработчика и polling500ms; full batch включает немедленное дочитывание backlog. Каждый event обрабатывается отдельной tenant transaction с deduplicated receipt; perJobResults завершает/повторяет jobs индивидуально. Намеренно падающий event не расходует retries healthy jobs: regression проверяет20 committed receipts и20 completed jobs сretry_count0. Ошибки не сохраняют payload/PII в job output.
+
+В исходном виджете каждые5s выполнялся HTTP catch-up даже при рабочем WebSocket. Нагрузочный стенд воспроизвёл это, включая синхронные пики1000 запросов. Теперь продукт выполняет authoritative reads по cursor и при opening/reconnection; polling — резерв при недоступном WebSocket,5s foreground/30s background, прекращается при закрытом виджете. Стенд нового прогона должен воспроизводить это поведение; изменение workload явно записывается в manifest. Первый FAIL сохраняется, неизменны sockets/message rate/fixtures/resource budget/latency thresholds/disruptions.
+
+Consumer-start measurement пока проверяет настоящий pg-boss domain consumer. Durable SMTP/notification delivery изtask08 ещё не реализована и требует отдельного end-to-end gate. Полный нагрузочный результат pending; pg-boss пока не объявляется production accepted.

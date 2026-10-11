@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
-import { PgBoss } from "pg-boss";
+import { PgBoss, type JobResult } from "pg-boss";
 import {
   withTenant,
   type TenantTx,
@@ -104,23 +104,44 @@ export class OutboxDispatcher {
     return claimed.length;
   }
   async consume(handler: (tx: TenantTx, event: any) => Promise<void>) {
-    await this.boss.work("osc-events", async (items) => {
-      for (const job of items) {
-        const d = job.data as { workspace_id: string; event_id: string };
-        await withTenant(this.tenant, d.workspace_id, async (tx) => {
-          const receipt = await tx.query(
-            "INSERT INTO event_consumptions(workspace_id,event_id,consumer)VALUES($1,$2,'domain')ON CONFLICT DO NOTHING RETURNING event_id",
-            [d.workspace_id, d.event_id],
-          );
-          if (!receipt.rows.length) return;
-          const event = (
-            await tx.query("SELECT * FROM outbox_events WHERE id=$1", [
-              d.event_id,
-            ])
-          ).rows[0];
-          if (event) await handler(tx, event);
-        });
-      }
-    });
+    await this.boss.work(
+      "osc-events",
+      {
+        batchSize: 100,
+        localConcurrency: 2,
+        pollingIntervalSeconds: 0.5,
+        burstWhenBatchFull: true,
+        perJobResults: true,
+      },
+      async (items) => {
+        const results: JobResult[] = [];
+        for (const job of items) {
+          const d = job.data as { workspace_id: string; event_id: string };
+          try {
+            await withTenant(this.tenant, d.workspace_id, async (tx) => {
+              const receipt = await tx.query(
+                "INSERT INTO event_consumptions(workspace_id,event_id,consumer)VALUES($1,$2,'domain')ON CONFLICT DO NOTHING RETURNING event_id",
+                [d.workspace_id, d.event_id],
+              );
+              if (!receipt.rows.length) return;
+              const event = (
+                await tx.query("SELECT * FROM outbox_events WHERE id=$1", [
+                  d.event_id,
+                ])
+              ).rows[0];
+              if (event) await handler(tx, event);
+            });
+            results.push({ id: job.id, status: "completed" });
+          } catch {
+            results.push({
+              id: job.id,
+              status: "failed",
+              output: { code: "DOMAIN_EVENT_FAILED" },
+            });
+          }
+        }
+        return results;
+      },
+    );
   }
 }

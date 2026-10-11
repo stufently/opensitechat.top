@@ -35,6 +35,7 @@ export async function registerConversations(
   auth: AuthInstance,
   authPool: Pool,
   pool: Pool,
+  emailAvailable = false,
 ) {
   const visitors = new VisitorService(pool, authPool, c),
     chat = new ConversationsService(pool);
@@ -102,6 +103,7 @@ export async function registerConversations(
       ).rows[0];
       return {
         site,
+        capabilities: { email_continuation: emailAvailable },
         allowed_origins: (
           await tx.query(
             "SELECT origin FROM site_origins WHERE site_id=$1 AND verified_at IS NOT NULL",

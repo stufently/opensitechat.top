@@ -1,0 +1,13 @@
+# Исправления очереди, SMTP и транспорта виджета
+
+2026-10-11. Независимый Codex reviewer проверил queue/SMTP/widget diff read-only. Это внутреннее ревью; новые отдельные SMTP-запуски AGY/Grok завершились таймаутами и не считаются одобрением. Предыдущие завершённые внешние проверки перечислены в [UI/CLI resolution](2026-10-11-implementation-ui-cli-resolution.md).
+
+- P1: batch processing с одним общим failure расходовал retries непосещённых events. Подтверждено real-PG poison regression:19/20 healthy events started в доступное время. Исправлено perJobResults и отдельным try/catch вокруг tenant transaction; healthy jobs обязаны completed/retry_count0, failed receipts rollback.
+- P2: Nodemailer10 URL query перекрывал logger/debug и timeout flags. Actual transporter regression подтвердил logger=true несмотря на явныйfalse. URL предварительно разбирается, затем применяются фиксированные flags/deadlines. Вложенныйquery `url` также очищается передcreateTransport; оба actual transporter cases проверяютlogger/debugfalse, триtimeout5000ms,poolfalse. Повторное read-only ревью подтвердило исправление без подключения к внешнему SMTP.
+- HTTP fallback: real browser regression подтвердил empty event reads каждые5s при здоровом WebSocket. Резервный timer вынесен отдельно, зависит от opened/connected; reconnect переиспользует validated config и не повторяет initial history fetch. Opening/reconnection дочитывают authoritative events. Chromium/WebKit regression проверяет отсутствие empty polls, fallback при отключённых sockets и прекращение polling при закрытии.
+- P2: cursor, пришедший во время busy history read, терялся. Real browser RED удерживал snapshot до следующего cursor; последний reply оставался невидим. Coalesced recheck и продолжение pagination устраняют потерю. Обе browser engines PASS.
+- P2: старый response после identity rotation сбрасывал connection нового ready socket. RED воспроизведён; token/alive guards защищают callbacks/state writes. Browser test ждёт легитимного initial heads hint перед проверкой отсутствия empty polling; обе browser engines PASS. Финальное независимое ревью приняло исправления.
+
+Дополнительные read-only CLI попытки по маленькому queue/SMTP пакету: Grok120s deadline→TIMEOUT; AGY gemini-3.8-flash-high180s print timeout→exit0 с пустым ответом. Они не считаются завершёнными review. Процессы запускались в приватном `/var/tmp`, stdout не содержал результата; внешние замечания из них не придуманы.
+
+SMTP send пока синхронный; durability не заявляется. Все protocol/browser tests используют локальный fake SMTP и fixture provider, без отправки внешних писем/внешнего inference.
