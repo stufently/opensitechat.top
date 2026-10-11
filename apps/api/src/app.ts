@@ -1,12 +1,101 @@
-import Fastify from 'fastify';
-import { Pool } from 'pg';
-import type { AppConfig } from '../../../packages/contracts/src/config.js';
-import { schemaReady } from '../../../packages/db/src/migrate.js';
+import Fastify from "fastify";
+import cors from "@fastify/cors";
+import { serializeRequest } from "./plugins/logging.js";
+import { Pool } from "pg";
+import { registerAdministration } from "./routes/administration.js";
+import { registerAuth, createAuth } from "./plugins/auth.js";
+import { registerConversations } from "./routes/conversations.js";
+import { registerRealtime } from "./plugins/realtime.js";
+import { DomainError } from "../../../packages/contracts/src/common.js";
+import type { AppConfig } from "../../../packages/contracts/src/config.js";
+import { schemaReady } from "../../../packages/db/src/migrate.js";
 export async function buildApp(config: AppConfig) {
-  const app = Fastify({ logger: config.log ? { level: 'info', redact: ['req.headers.authorization','req.headers.cookie','res.headers["set-cookie"]','body'] } : false, bodyLimit: 65536, trustProxy: false });
+  const app = Fastify({
+    logger: config.log
+      ? {
+          level: "info",
+          serializers: { req: serializeRequest },
+          redact: [
+            "req.headers.authorization",
+            "req.headers.cookie",
+            'res.headers["set-cookie"]',
+            "body",
+          ],
+        }
+      : false,
+    bodyLimit: 65536,
+    trustProxy: false,
+    ajv: { customOptions: { removeAdditional: false } },
+  });
   const pool = new Pool({ connectionString: config.tenantUrl, max: 10 });
-  app.get('/health/live', async () => ({ ok: true }));
-  app.get('/health/ready', async (_req, reply) => { if (!(await schemaReady(pool))) return reply.code(503).send({ ok: false }); return { ok: true }; });
-  app.addHook('onClose', async () => { await pool.end(); });
+  const authPool = new Pool({ connectionString: config.authUrl, max: 5 });
+  app.setErrorHandler((error, request, reply) => {
+    const e = error as Error & { validation?: unknown };
+    const status =
+      error instanceof DomainError ? error.status : e.validation ? 400 : 500;
+    reply.code(status).send({
+      error: {
+        code:
+          error instanceof DomainError
+            ? error.code
+            : e.validation
+              ? "VALIDATION_ERROR"
+              : "INTERNAL_ERROR",
+        message: status === 500 ? "Internal error" : e.message,
+        request_id: request.id,
+        ...(error instanceof DomainError && error.details
+          ? { details: error.details }
+          : {}),
+      },
+    });
+  });
+  const auth = createAuth(authPool, config);
+  await registerRealtime(app, config, auth, authPool, pool);
+  await registerAuth(app, config, authPool, auth);
+  await app.register(cors, {
+    origin: async (origin: string | undefined) => {
+      if (!origin) return false;
+      if (
+        [
+          new URL(config.publicUrl).origin,
+          new URL(config.widgetUrl).origin,
+        ].includes(origin)
+      )
+        return true;
+      return Boolean(
+        (
+          await authPool.query(
+            "SELECT 1 FROM auth_site_lookup WHERE origin=$1 AND state='active'LIMIT 1",
+            [origin],
+          )
+        ).rows.length,
+      );
+    },
+    credentials: true,
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization",
+      "Idempotency-Key",
+      "X-Setup-Token",
+    ],
+  });
+  app.addHook("onRequest", async (req) => {
+    if (
+      !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
+      req.url.startsWith("/api/v1/workspaces/") &&
+      req.headers.origin !== new URL(config.publicUrl).origin
+    )
+      throw new DomainError(403, "INVALID_ORIGIN");
+  });
+  await registerAdministration(app, auth, authPool, pool);
+  await registerConversations(app, config, auth, authPool, pool);
+  app.get("/health/live", async () => ({ ok: true }));
+  app.get("/health/ready", async (_req, reply) => {
+    if (!(await schemaReady(pool))) return reply.code(503).send({ ok: false });
+    return { ok: true };
+  });
+  app.addHook("onClose", async () => {
+    await Promise.all([pool.end(), authPool.end()]);
+  });
   return app;
 }

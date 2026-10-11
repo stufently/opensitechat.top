@@ -48,7 +48,8 @@
     "react-i18next": "17.0.16",
     "react-router-dom": "7.18.4",
     "sharp": "0.35.5",
-    "web-push": "3.6.7"
+    "web-push": "3.6.7",
+    "ws": "8.22.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
