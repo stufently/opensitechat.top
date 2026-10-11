@@ -1,0 +1,114 @@
+{
+  "pass": false,
+  "fullGate": false,
+  "failures": [
+    "ack_p95_threshold",
+    "delivery_p95_threshold",
+    "queue_start_threshold",
+    "queue_backlog_at_drain"
+  ],
+  "ackP95": 710,
+  "deliveryP95": 1847,
+  "jobStartMax": 58579,
+  "queueMeasure": "actual pg-boss domain consumer start; no SMTP notification handler exists",
+  "profile": "smoke",
+  "source": {
+    "commit": "70e875ec69f9cc2b56713d3f281314ec9a179874",
+    "source_tree_sha256": "f52a47f7c671ec9e6e6f374cdfaa7f8e45705e255efd3e868d61561f4af22888",
+    "files": {
+      "apps/api/src/app.ts": "469c3b3f7a9611f4b66f445b1f318c487dbd923c3e52e198d7ad17ec6c1fffa8",
+      "apps/api/src/main.ts": "d966829d65b32cec7f508682e18fdf38b59672844a6e130a9eda882ad19c50de",
+      "apps/api/src/plugins/auth.ts": "70d62ec2be8a3755134e2e05c9d651e9477d10bdd1f2aeac254174d3a295c0f0",
+      "apps/api/src/plugins/frontend.ts": "fb1e5bd0461ce94411261f51296cb6b6912aceaaa7784868c7403b0b4feee27f",
+      "apps/api/src/plugins/logging.ts": "4ebf80df1c7c3a3bb4da1c241e6c581d85c729a6bbf70fcd7aff4194876286f2",
+      "apps/api/src/plugins/realtime.ts": "61b6f402f9b36a305575199bc6582b33cdcb958b989109d3fb35763da71c7d81",
+      "apps/api/src/routes/administration.ts": "9c26ddcd8b2e1f0ba20b5ac1745b1401a3f21750bb36ec8b317739ee8bf829ee",
+      "apps/api/src/routes/ai.ts": "a5174396d87ea2657c45129462c9670116273a5958ba4645b17dd29baefb3951",
+      "apps/api/src/routes/conversations.ts": "590c6301469a6aac156efa465cde59bd4020ca04e00ae635b9929d71650af94e",
+      "apps/api/src/routes/visitor-identity.ts": "023ed4372dcbbeeb7f67b6b4997cc4d99f43547e7ef7814fdf62d539fe9e8455",
+      "deploy/load/Dockerfile": "8319d94ade0bac4a8d961ef6b84782fdd50cb4c223e7b795a3928a13e1511a44",
+      "deploy/load/boot.sh": "82e6b665cc6ed41e3daf79ace60ecf8815c1e6c9f4898fef295ca80b628b29f8",
+      "deploy/load/postgresql.conf": "e4e62cfb19ff525a58edfc0e4d38e44fdb85b6ab7eec59582ea7be1979e3f46c",
+      "packages/adapters/src/ai/cli.ts": "0dfa14603d9af0edd8e7be2667abb99153c5ccfc064581e47fc5aeaab60283ce",
+      "packages/adapters/src/ai/profiles.ts": "cd1f472eec962ea94873ee709991c614cc7e0dca5830dbc3e632cfbe4d8e9787",
+      "packages/adapters/src/queue/outbox.ts": "25f26d3134c4fc115bfbfcb796a96af17fd90b86ff0eebc2d40be8d6ca83f89e",
+      "packages/contracts/src/assets.d.ts": "35d26ea66c86da9701e4f4b467913481ffeae910761cea34c775c5dacb7f8eaa",
+      "packages/contracts/src/common.ts": "2c4eeef1952eafe6602e60a92265f689a6d762f50fceb50792cfdc76f9caaf4b",
+      "packages/contracts/src/config.ts": "0c1221395b5192887fa2f26235d5d74f13df31ca701b94dcd6d3fef8092ca5a6",
+      "packages/db/migrations/0001-system.sql": "ed92cbac7ae45f7619fe33a0293c3e5f98b8215cdbc4e39e834f08028844840e",
+      "packages/db/migrations/0002-identity.sql": "110a99362172811454c944026ca0518434f654a282f284afe2ffec07a58e2b11",
+      "packages/db/migrations/0003-auth-lockout.sql": "e5c600fbf1c4501f4fa80bcd82db1100471d8c60c87615a630a1cdb2810a3f1a",
+      "packages/db/migrations/0004-conversations.sql": "783d8d8c41c1bd6eb6c2f1cac8dfdcb47ff3e1136ddd299d9bc6911c6aab70e5",
+      "packages/db/migrations/0005-outbox-fencing.sql": "21adf9ff6aef29b400731db00a5abc28ab0aebf59f3d125caa31ee18f7b1ac72",
+      "packages/db/migrations/0006-realtime-notify.sql": "0e5e7ed6776b25d378d85603c9c4f5fd2f6494203529281641b6af96bdef21b4",
+      "packages/db/migrations/0007-blocked-sessions.sql": "1ac973dafed6c14da3a056d50d19a1018d5581f9867c5a1d9843c73723422d62",
+      "packages/db/migrations/0008-ai-knowledge.sql": "b619efa805bc920bb595fec0a19206543e0170b1ddf11caa55208c2e95164024",
+      "packages/db/migrations/0009-visitor-identity.sql": "1091449ee1b3f93bf76cda1ca4d6da9e3335f93a450c089e763b849848d98662",
+      "packages/db/src/migrate.ts": "bde82c387b0292c4ff513198fc1ef342b9195becb31bf510c366eeb97e834f37",
+      "packages/db/src/schema/auth.ts": "c3543fdf45ec00d3df6e8e6fbf6be018fae1ea25b39b95d33f9c33184daf8335",
+      "packages/db/src/tenant-transaction.ts": "cb4a6292311384d7a0e68bbc0685dd69f838a038745c25abd91e94a2fc1294ba",
+      "packages/domain/src/ai/service.ts": "c49053f2a6962a71ffd15a36c61f9e34dec831a42958754f1af713145c7a5d76",
+      "packages/domain/src/conversations/service.ts": "f0644faf251199357f474444e366fa7aa8a3c3970860ef1da337375b00a31231",
+      "packages/domain/src/identity/assertions.ts": "18446a531e2d469d6bc599331acecd62cb8458fc8886ead0f89e554088fe9ea5",
+      "packages/domain/src/identity/contacts.ts": "6d0579a2142a816e60e1d07fa8bdaff1c40f423e0e5238da27854c5b4a5b4dc0",
+      "packages/domain/src/identity/email-links.ts": "a30de5e552133f796cd7502617d4d52fac7e6d2f887028fdc9aea115bf399de1",
+      "packages/domain/src/identity/visitor.ts": "33228c12b0310834e362725aa184b926ff9dcf8a33593e9fcd191a01840c27c5",
+      "packages/domain/src/knowledge/service.ts": "87768cbcb88f637798eabd243130ef0beff3aabfd2c7ff174f3958125804eeec",
+      "packages/domain/src/ports/ai-provider.ts": "eac1ea478fa474238557e138c07e2d2cdb23e1adef43f59b44c50cef411008d1",
+      "packages/domain/src/workspaces/service.ts": "f936b25ce67900851409b90c595460054edb8e92d7f3a0d127f877612c32dae0",
+      "tests/load/assessment.test.ts": "733e54bd8056d02d66532838f75e0d4d9c0bc0aae10c929ca1c64f736b4d7927",
+      "tests/load/assessment.ts": "7e487a6ef85d4e1cd637a0915b289a4c151f443ba47ef1fc24813cd9cd697723",
+      "tests/load/config.mjs": "57ed44ec2c0ff406b4e2fb706aa252578b0cb03b8e9f5def4860638385dc4230",
+      "tests/load/fixtures.mjs": "647dd0c2439594284905c66e09dd29f457f0cb4c85fbd8f126fe6b86aa947615",
+      "tests/load/process.mjs": "c6d6eed335309828e50c0598bb2de0d5dd8320c34ca181e547a2821dbe2df41a",
+      "tests/load/transport.mjs": "c2fbe2e5caa63d735af45c6b3c2cd6ad7d4181774ee76e8aac6d3c56a4be3767"
+    },
+    "runtime_image": "sha256:f9b2816271efc5263f467e167b29c09cc5c352b6acad92f0a18f61469e355444",
+    "postgres_image": "sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d"
+  },
+  "started_at": "2026-10-11T16:15:21.799Z",
+  "finished_at": "2026-10-11T16:16:22.149Z",
+  "duration_seconds": 60,
+  "scheduled": 1200,
+  "acknowledged": 1200,
+  "delivered": 1200,
+  "errors": 0,
+  "committedMissing": 0,
+  "duplicateCommitted": 0,
+  "queue_jobs_started": 29,
+  "queue_backlog": [
+    {
+      "state": "created",
+      "count": 1171
+    },
+    {
+      "state": "completed",
+      "count": 29
+    }
+  ],
+  "imports": 56,
+  "fakeAI": 28,
+  "aiAccepted": 28,
+  "disruptions": {
+    "api": true,
+    "worker": true,
+    "listen": true
+  },
+  "fixture": {
+    "workspaces": 100,
+    "sites": 100,
+    "messages": 1000000,
+    "chunks": 50000
+  },
+  "resource_budget": {
+    "cpu_max": "400000 100000",
+    "memory_max": "8589934592",
+    "network": "none",
+    "processes": "PostgreSQL17 +2API +worker +generator in one cgroup"
+  },
+  "limits": [
+    "Domain queue handler measures start; notification/SMTP handler is not implemented",
+    "No inference, mail, ZIP ingestion or external service exercised",
+    "Imports are authenticated published knowledge replacements through implemented API"
+  ]
+}

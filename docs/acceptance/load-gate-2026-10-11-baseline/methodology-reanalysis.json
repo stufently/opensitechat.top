@@ -1,0 +1,9 @@
+{
+  "scope": "Methodology reanalysis; original baseline summary and raw archive unchanged",
+  "samples": 1200,
+  "original_actual_send_ack_p95_ms": 710,
+  "scheduled_offer_ack_p95_ms": 751,
+  "method": "nearest-rank p95 of ack_ms + scheduled_lag_ms in original ack.ndjson",
+  "ack_ndjson_sha256": "d20abf96f2b0cc927eb78fbddd68fcccefa4d813c3136005ffc18a39a5a06dc5",
+  "baseline_still_fails": true
+}

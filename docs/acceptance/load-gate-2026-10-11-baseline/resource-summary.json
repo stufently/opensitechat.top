@@ -1,0 +1,22 @@
+{
+  "sampled_cpu_average_cores": 1.8079462026898656,
+  "sampled_ram_peak_bytes": 6428127232,
+  "connection_peak": 52,
+  "cpu_throttled_delta_usec": 155880266,
+  "last_database_io": {
+    "blks_read": "257113",
+    "blks_hit": "43003148",
+    "temp_files": "0",
+    "temp_bytes": "0",
+    "deadlocks": "0",
+    "blk_read_time": 537.111,
+    "blk_write_time": 1675.715
+  },
+  "first_cgroup_io": "259:5 rbytes=4960256 wbytes=8892858368 rios=134 wios=78206 dbytes=0 dios=0\n259:0 rbytes=8523776 wbytes=8892858368 rios=331 wios=78206 dbytes=0 dios=0\n9:2 rbytes=13484032 wbytes=8894074880 rios=465 wios=82124 dbytes=0 dios=0",
+  "last_cgroup_io": "259:5 rbytes=5206016 wbytes=9245659136 rios=153 wios=86570 dbytes=0 dios=0\n259:0 rbytes=9338880 wbytes=9245659136 rios=413 wios=86570 dbytes=0 dios=0\n9:2 rbytes=14544896 wbytes=9246973952 rios=566 wios=95123 dbytes=0 dios=0",
+  "last_sockets": {
+    "visitor": 1000,
+    "staff": 50
+  },
+  "archive_sha256": "4bd43329e8bb42d62e5b8cc9f3454cd89fe133d554f564d437eb3b07d1581b98"
+}

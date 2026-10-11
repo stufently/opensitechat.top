@@ -13,6 +13,8 @@
 - [Ревью реализации](docs/reviews/2026-10-11-implementation-foundation-resolution.md) — проверенные замечания AGY и статус вызовов Grok.
 - [Ревью UI/CLI/identity](docs/reviews/2026-10-11-implementation-ui-cli-resolution.md) — исправления AGY, Grok и отдельного ревью идентификации, границы проверок.
 - [Настройка CLI AI](docs/acceptance/cli-ai-setup.md) — отдельные профили, серверные переменные, ограничения и реальные smoke checks.
+- [Нагрузочный стенд](tests/load/README.md) — `pnpm test:load smoke` и `pnpm test:load full`, изолированные 4CPU/8GiB, исходники и raw metrics с контрольными суммами. Требуются указанные локальные образы; полный 30-минутный gate пока не пройден.
+- [Первый нагрузочный результат](docs/acceptance/load-gate-2026-10-11-baseline/report.md) — сохранённый FAIL и отдельный пересчёт задержки от запланированного времени отправки; [исправления методики](docs/reviews/2026-10-11-load-gate-methodology.md).
 - [Выбор локальных CLI для ИИ](docs/adr/0001-local-cli-ai.md) — уточнение владельца, границы доступа и отличия от offline-модели.
 - [Исследование конкурентов](docs/research/2026-10-11-competitors.md) — девять решений, условия бесплатности, тарифы, полезные функции и выводы для OpenSiteChat.
 - [Стеки конкурентов и выбор технологий](docs/research/2026-10-11-competitor-stacks.md) — подтверждённые зависимости и архитектуры, даты источников и обоснование нашего стека.
