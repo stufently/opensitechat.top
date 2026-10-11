@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+!deploy/compose/.env.example
+.superpowers/
+.worktrees/
+coverage/
+playwright-report/
+test-results/
+.data/
+*.log

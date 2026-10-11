@@ -1,0 +1,8 @@
+{$PUBLIC_HOST:localhost} {
+  encode gzip zstd
+  reverse_proxy api:4000
+  header {
+    X-Content-Type-Options nosniff
+    Referrer-Policy strict-origin-when-cross-origin
+  }
+}
