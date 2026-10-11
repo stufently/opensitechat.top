@@ -1,0 +1,83 @@
+{
+  "late_measured_events": [
+    {
+      "time": 1791737719425,
+      "event_id": "f7a9a3a7-bfe2-4e1e-9c42-a8353a8fe280",
+      "lag_ms": 30524,
+      "stage": "consumer_start",
+      "message_index": 1797,
+      "offered_at": 1791737688890,
+      "ack_at": 1791737688915,
+      "ack_ms": 25,
+      "created_at_inferred": 1791737688901,
+      "raw_consumer_starts_for_same_event": 1
+    },
+    {
+      "time": 1791737719426,
+      "event_id": "0e341360-1d2d-42d7-866b-9a16fa607599",
+      "lag_ms": 30475,
+      "stage": "consumer_start",
+      "message_index": 1798,
+      "offered_at": 1791737688940,
+      "ack_at": 1791737688965,
+      "ack_ms": 25,
+      "created_at_inferred": 1791737688951,
+      "raw_consumer_starts_for_same_event": 1
+    },
+    {
+      "time": 1791737719426,
+      "event_id": "fcd363e0-5371-4cf7-9974-530e1d380212",
+      "lag_ms": 30425,
+      "stage": "consumer_start",
+      "message_index": 1799,
+      "offered_at": 1791737688990,
+      "ack_at": 1791737689017,
+      "ack_ms": 27,
+      "created_at_inferred": 1791737689001,
+      "raw_consumer_starts_for_same_event": 1
+    }
+  ],
+  "raw_queue_rows": 3600,
+  "unique_raw_queue_events": 3600,
+  "queue_cutoff": "2026-10-11T16:56:24.208Z",
+  "disruption_stages": [
+    {
+      "time": 1791737659065,
+      "stage": "fault_start",
+      "fault": "api",
+      "port": 4000
+    },
+    {
+      "time": 1791737666588,
+      "stage": "fault_recovered",
+      "fault": "api",
+      "port": 4000,
+      "socket_recovery_ms": 7523,
+      "sockets": {
+        "visitor": 1000,
+        "staff": 50
+      }
+    },
+    {
+      "time": 1791737689064,
+      "stage": "fault_start",
+      "fault": "worker"
+    },
+    {
+      "time": 1791737692908,
+      "stage": "fault_recovered",
+      "fault": "worker"
+    },
+    {
+      "time": 1791737719065,
+      "stage": "fault_start",
+      "fault": "listen"
+    },
+    {
+      "time": 1791737723090,
+      "stage": "fault_recovered",
+      "fault": "listen",
+      "connections": 2
+    }
+  ]
+}
