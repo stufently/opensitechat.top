@@ -1,0 +1,1 @@
+It is not safe: `chunk.toString('utf8')` decodes each Buffer on its own, so a Cyrillic character split across two `data` chunks (two UTF-8 bytes) becomes U+FFFD and string concatenation cannot restore it. Call `child.stdout.setEncoding('utf8')` before reading, or decode with `StringDecoder` and flush it on `end`, so a trailing partial sequence is kept until the next chunk.

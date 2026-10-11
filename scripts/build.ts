@@ -22,4 +22,13 @@ if (existsSync("apps/dashboard/index.html")) {
 if (existsSync("apps/widget/index.html")) {
   const { build: viteBuild } = await import("vite");
   await viteBuild({ configFile: "apps/widget/vite.config.ts" });
+  await build({
+    entryPoints: ["apps/widget/src/loader/index.ts"],
+    outfile: "dist/widget/loader.js",
+    bundle: true,
+    minify: true,
+    platform: "browser",
+    target: "es2020",
+    format: "iife",
+  });
 }

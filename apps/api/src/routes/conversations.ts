@@ -46,7 +46,11 @@ export async function registerConversations(
       (req.params as { workspace_id: string }).workspace_id,
     );
   const visitor = async (req: FastifyRequest) => {
-    if (req.headers.origin !== new URL(c.widgetUrl).origin)
+    if (
+      (req.headers.origin &&
+        req.headers.origin !== new URL(c.widgetUrl).origin) ||
+      (!req.headers.origin && !["GET", "HEAD"].includes(req.method))
+    )
       throw new DomainError(403, "INVALID_ORIGIN");
     const value = req.headers.authorization;
     if (!value?.startsWith("Bearer "))
@@ -98,6 +102,12 @@ export async function registerConversations(
       ).rows[0];
       return {
         site,
+        allowed_origins: (
+          await tx.query(
+            "SELECT origin FROM site_origins WHERE site_id=$1 AND verified_at IS NOT NULL",
+            [a.siteId],
+          )
+        ).rows.map((x) => x.origin),
         websocket_url: new URL("/api/v1/realtime", c.publicUrl).href.replace(
           /^http/,
           "ws",

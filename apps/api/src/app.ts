@@ -1,4 +1,10 @@
 import Fastify from "fastify";
+import { createCLIProviders } from "../../../packages/adapters/src/ai/profiles.js";
+import { AIService } from "../../../packages/domain/src/ai/service.js";
+import type { AIProvider } from "../../../packages/domain/src/ports/ai-provider.js";
+import { registerAI } from "./routes/ai.js";
+import { registerVisitorIdentity } from "./routes/visitor-identity.js";
+import type { VisitorMailAdapter } from "../../../packages/domain/src/identity/email-links.js";
 import cors from "@fastify/cors";
 import { serializeRequest } from "./plugins/logging.js";
 import { Pool } from "pg";
@@ -6,10 +12,15 @@ import { registerAdministration } from "./routes/administration.js";
 import { registerAuth, createAuth } from "./plugins/auth.js";
 import { registerConversations } from "./routes/conversations.js";
 import { registerRealtime } from "./plugins/realtime.js";
+import { registerFrontend } from "./plugins/frontend.js";
 import { DomainError } from "../../../packages/contracts/src/common.js";
 import type { AppConfig } from "../../../packages/contracts/src/config.js";
 import { schemaReady } from "../../../packages/db/src/migrate.js";
-export async function buildApp(config: AppConfig) {
+export async function buildApp(
+  config: AppConfig,
+  providers: Map<string, AIProvider> = createCLIProviders(config),
+  mailAdapter?: VisitorMailAdapter,
+) {
   const app = Fastify({
     logger: config.log
       ? {
@@ -89,13 +100,32 @@ export async function buildApp(config: AppConfig) {
   });
   await registerAdministration(app, auth, authPool, pool);
   await registerConversations(app, config, auth, authPool, pool);
+  await registerVisitorIdentity(app, config, auth, authPool, pool, mailAdapter);
+  const ai = new AIService(pool, providers);
+  await registerAI(app, auth, authPool, pool, ai);
+  const jobs = new Pool({ connectionString: config.jobUrl, max: 2 });
+  let ticking = false;
+  const aiTimer = setInterval(async () => {
+    if (ticking) return;
+    ticking = true;
+    try {
+      await ai.tick(jobs);
+    } catch {
+      app.log.error("AI scheduler failed");
+    } finally {
+      ticking = false;
+    }
+  }, 500);
+  await registerFrontend(app, config, authPool);
   app.get("/health/live", async () => ({ ok: true }));
   app.get("/health/ready", async (_req, reply) => {
     if (!(await schemaReady(pool))) return reply.code(503).send({ ok: false });
     return { ok: true };
   });
   app.addHook("onClose", async () => {
-    await Promise.all([pool.end(), authPool.end()]);
+    clearInterval(aiTimer);
+    await ai.stop();
+    await Promise.all([pool.end(), authPool.end(), jobs.end()]);
   });
   return app;
 }

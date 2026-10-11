@@ -1,6 +1,17 @@
 import { Type, type Static } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 export const ConfigSchema = Type.Object({
+  cliProfiles: Type.Optional(
+    Type.Array(
+      Type.Object({
+        kind: Type.Union([Type.Literal("codex"), Type.Literal("grok")]),
+        binary: Type.String(),
+        authFile: Type.String(),
+        model: Type.Optional(Type.String()),
+      }),
+      { maxItems: 2 },
+    ),
+  ),
   mode: Type.Union([Type.Literal("selfhosted"), Type.Literal("saas")]),
   publicUrl: Type.String({ format: "uri" }),
   widgetUrl: Type.String({ format: "uri" }),
@@ -28,6 +39,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     return v;
   };
   const config: AppConfig = {
+    cliProfiles: (["codex", "grok"] as const).flatMap((kind) => {
+      const prefix = `CLI_${kind.toUpperCase()}`;
+      const authFile = env[`${prefix}_AUTH_FILE`];
+      return authFile
+        ? [
+            {
+              kind,
+              authFile,
+              binary: required(`${prefix}_BINARY`),
+              model: env[`${prefix}_MODEL`],
+            },
+          ]
+        : [];
+    }),
     mode: env.APP_MODE === "saas" ? "saas" : "selfhosted",
     publicUrl: required("PUBLIC_URL"),
     widgetUrl: env.WIDGET_URL ?? required("PUBLIC_URL"),

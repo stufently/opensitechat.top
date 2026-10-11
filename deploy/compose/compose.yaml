@@ -9,7 +9,8 @@ x-app: &app
     JOB_DATABASE_URL: postgresql://osc_job:${JOB_DB_PASSWORD:?}@postgres:5432/opensitechat
     REALTIME_DATABASE_URL: postgresql://osc_realtime:${REALTIME_DB_PASSWORD:?}@postgres:5432/opensitechat
     STORAGE_PATH: /app/.data/files
-  volumes: [files:/app/.data/files]
+    TMPDIR: /var/tmp
+  volumes: [files:/app/.data/files, cli_profiles:/app/.data/cli]
 services:
   postgres:
     image: pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d
@@ -44,4 +45,4 @@ services:
     ports: ['${HTTP_PORT:-80}:80', '${HTTPS_PORT:-443}:443']
     volumes: ['./Caddyfile:/etc/caddy/Caddyfile:ro', 'caddy_data:/data', 'caddy_config:/config']
     depends_on: {api: {condition: service_healthy}}
-volumes: {database: {}, files: {}, caddy_data: {}, caddy_config: {}}
+volumes: {database: {}, files: {}, cli_profiles: {}, caddy_data: {}, caddy_config: {}}

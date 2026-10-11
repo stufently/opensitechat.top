@@ -196,7 +196,7 @@ export async function registerAuth(
     return {
       items: (
         await pool.query(
-          "SELECT workspace_id AS id,workspace_name AS name,role FROM auth_workspace_memberships WHERE user_id=$1 AND state='active' AND lifecycle='active'",
+          "SELECT workspace_id AS id,workspace_name AS name,role,id AS membership_id FROM auth_workspace_memberships WHERE user_id=$1 AND state='active' AND lifecycle='active'",
           [session.user.id],
         )
       ).rows,

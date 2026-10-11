@@ -22,7 +22,7 @@ export async function memberTx<T>(
       ]);
     const row = (
       await tx.query(
-        "SELECT * FROM memberships WHERE id=$1 AND user_id=$2 AND state='active'",
+        "SELECT m.* FROM memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE m.id=$1 AND m.user_id=$2 AND m.state='active'AND w.lifecycle='active'",
         [actor.membershipId, actor.userId],
       )
     ).rows[0];

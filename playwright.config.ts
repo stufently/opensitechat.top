@@ -1,0 +1,2 @@
+import{defineConfig}from'@playwright/test';
+export default defineConfig({testDir:'./tests/e2e',testMatch:'**/*.spec.ts',fullyParallel:false,workers:1,timeout:30000,use:{baseURL:'http://localhost:6432',browserName:'chromium',trace:'retain-on-failure',screenshot:'only-on-failure'},webServer:{command:'pnpm exec tsx tests/e2e/server.ts',url:'http://localhost:6432/health/ready',reuseExistingServer:false,timeout:30000,env:{TMPDIR:'/var/tmp'}}});
