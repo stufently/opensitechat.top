@@ -34,6 +34,7 @@ const texts = {
     unavailable: "Chat is currently unavailable.",
     connecting: "Connecting…",
     online: "We’re here to help",
+    offline: "Leave a message — we’ll reply when available",
     pending: "Sending…",
     failed: "Not sent — retry",
     reset: "Start a new session",
@@ -74,6 +75,7 @@ const texts = {
     unavailable: "Чат сейчас недоступен.",
     connecting: "Соединение…",
     online: "Мы готовы помочь",
+    offline: "Оставьте сообщение — ответим, когда будем доступны",
     pending: "Отправляем…",
     failed: "Не отправлено — повторить",
     reset: "Начать новую сессию",
@@ -161,6 +163,7 @@ function Widget() {
     [contactEmail, setContactEmail] = useState(""),
     [contactBusy, setContactBusy] = useState(false),
     [contactResult, setContactResult] = useState<"success" | "error">();
+  const [operatorsAvailable, setOperatorsAvailable] = useState(false);
   const conversation = useRef<any>(undefined),
     cursor = useRef("0"),
     activeToken = useRef<string | undefined>(undefined),
@@ -449,6 +452,10 @@ function Widget() {
         }
         setValidated(true);
         setSite(config.site);
+        setOperatorsAvailable(
+          config.availability?.open === true &&
+            config.availability?.operators_online === true,
+        );
         setEmailAvailable(config.capabilities?.email_continuation === true);
         setLanguage(config.site.default_locale === "ru" ? "ru" : "en");
         if (!initialized) {
@@ -510,6 +517,33 @@ function Widget() {
     };
   }, [token, request, catchUp]);
   useEffect(() => {
+    if (!token || !validated || !opened) return;
+    let alive = true,
+      busy = false;
+    const timer = setInterval(async () => {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const config = await request("/config");
+        if (alive && activeToken.current === token) {
+          setSite(config.site);
+          setOperatorsAvailable(
+            config.availability?.open === true &&
+              config.availability?.operators_online === true,
+          );
+        }
+      } catch {
+        if (alive) setOperatorsAvailable(false);
+      } finally {
+        busy = false;
+      }
+    }, 25000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [token, validated, opened, request]);
+  useEffect(() => {
     if (!token || !opened) return;
     if (connected) {
       void catchUp();
@@ -564,14 +598,15 @@ function Widget() {
   }, [messages, opened, token, request]);
   useEffect(() => {
     if (!token || !conversation.current || pending) return;
-    const timer = setTimeout(
-      () =>
-        void request(`/conversations/${conversation.current.id}/typing`, {
-          method: "POST",
-          body: JSON.stringify({ active: Boolean(body.trim()) && opened }),
-        }).catch(() => {}),
-      400,
-    );
+    const target = conversation.current.id;
+    const timer = setTimeout(() => {
+      if (activeToken.current !== token || conversation.current?.id !== target)
+        return;
+      void request(`/conversations/${target}/typing`, {
+        method: "POST",
+        body: JSON.stringify({ active: Boolean(body.trim()) && opened }),
+      }).catch(() => {});
+    }, 400);
     return () => clearTimeout(timer);
   }, [body, opened, token, pending, request]);
   const lastMessageId = messages.at(-1)?.id;
@@ -642,8 +677,16 @@ function Widget() {
         <div>
           <strong>{site?.settings?.title ?? t.title}</strong>
           <small>
-            <span className={connected ? "dot" : "dot waiting"} />
-            {t[connected ? "online" : "connecting"]}
+            <span
+              className={
+                connected && operatorsAvailable ? "dot" : "dot waiting"
+              }
+            />
+            {connected
+              ? operatorsAvailable
+                ? t.online
+                : t.offline
+              : t.connecting}
           </small>
         </div>
         <button
@@ -657,7 +700,11 @@ function Widget() {
       <div className="history" aria-live="polite">
         {ephemeral && <p className="greeting">{t.ephemeral}</p>}
         {separate && <p className="greeting">{t.separate}</p>}
-        <div className="greeting">{site?.settings?.greeting ?? t.greeting}</div>
+        <div className="greeting">
+          {operatorsAvailable
+            ? (site?.settings?.greeting ?? t.greeting)
+            : (site?.settings?.offline_text ?? t.greeting)}
+        </div>
         {unavailable && (
           <div className="error" role="alert">
             {t.unavailable}

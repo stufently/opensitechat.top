@@ -1092,3 +1092,96 @@ small {
   padding: 2px 18px;
   margin: 0;
 }
+.notification-settings {
+  max-width: 960px;
+}
+.settings-card {
+  border: 1px solid var(--border, #dde4df);
+  border-radius: 12px;
+  padding: 20px;
+  margin: 18px 0;
+  display: grid;
+  gap: 12px;
+}
+.settings-card label:not(.checkbox-row) {
+  display: grid;
+  gap: 6px;
+}
+.settings-card fieldset {
+  border: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.settings-card input:not([type="checkbox"]),
+.settings-card select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px;
+  border: 1px solid #ccd8ce;
+  border-radius: 6px;
+}
+.checkbox-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.quiet-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.schedule-day {
+  padding: 10px 0;
+  border-bottom: 1px solid #e5eae6;
+  display: grid;
+  gap: 8px;
+}
+.business-interval {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.business-interval input {
+  width: 115px;
+}
+.exception-add,
+.schedule-exception {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.delivery-table {
+  overflow-x: auto;
+}
+.delivery-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.delivery-table td,
+.delivery-table th {
+  text-align: left;
+  padding: 8px;
+  border-bottom: 1px solid #e5eae6;
+}
+.delivery-table small {
+  display: block;
+}
+.operator-presence button {
+  width: 100%;
+  text-align: center;
+}
+.operator-presence button[aria-pressed="true"] {
+  background: #e1f3e5;
+  color: #23522e;
+}
+@media (max-width: 600px) {
+  .quiet-fields {
+    grid-template-columns: 1fr;
+  }
+  .settings-card {
+    padding: 12px;
+  }
+}

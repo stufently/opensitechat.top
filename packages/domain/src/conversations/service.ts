@@ -48,6 +48,7 @@ const internalKeys = new Set([
   "sender_id",
   "handling_version",
   "last_ai_answered_trigger_seq",
+  "originating_membership_id",
 ]);
 function visitorProjection<T>(value: T): T {
   if (Array.isArray(value)) return value.map(visitorProjection) as T;
@@ -703,7 +704,10 @@ export class ConversationsService {
             tx,
             updated,
             "conversation.assigned",
-            { assigned: targetId !== null },
+            {
+              assigned: targetId !== null,
+              originating_membership_id: current.membershipId,
+            },
             true,
           )
         ).conversation;

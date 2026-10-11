@@ -14,6 +14,7 @@ import {
   Route,
   Navigate,
   useNavigate,
+  useSearchParams,
 } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -33,6 +34,10 @@ import {
 import { KnowledgePage, Copilot } from "./knowledge.js";
 import { TemplatesPage, TemplatePreview } from "./features/templates/index.js";
 import { ContactEditor } from "./features/contacts/panel.js";
+import {
+  NotificationsPage,
+  PresenceToggle,
+} from "./features/notifications/index.js";
 import {
   PrivateImage,
   ImagePicker,
@@ -237,6 +242,7 @@ function Auth({ setup = false }: { setup?: boolean }) {
 }
 function Shell({ user }: { user: { name: string; email: string } }) {
   const { t } = useTranslation();
+  const [search, setSearch] = useSearchParams();
   const workspaces = useQuery({
       queryKey: ["workspaces"],
       queryFn: () => api<{ items: Workspace[] }>("/api/v1/workspaces"),
@@ -245,8 +251,19 @@ function Shell({ user }: { user: { name: string; email: string } }) {
       localStorage.getItem("osc:workspace") ?? "",
     );
   const w =
-    workspaces.data?.items.find((x) => x.id === workspaceId) ??
-    workspaces.data?.items[0];
+    workspaces.data?.items.find(
+      (x) => x.id === (search.get("workspace_id") ?? workspaceId),
+    ) ?? workspaces.data?.items[0];
+  const linkedWorkspace = search.get("workspace_id");
+  useEffect(() => {
+    if (
+      linkedWorkspace &&
+      workspaces.data?.items.some((item) => item.id === linkedWorkspace)
+    ) {
+      setWorkspace(linkedWorkspace);
+      localStorage.setItem("osc:workspace", linkedWorkspace);
+    }
+  }, [linkedWorkspace, workspaces.data]);
   if (!w)
     return (
       <main className="loading">
@@ -268,6 +285,10 @@ function Shell({ user }: { user: { name: string; email: string } }) {
           onChange={(e) => {
             setWorkspace(e.target.value);
             localStorage.setItem("osc:workspace", e.target.value);
+            const next = new URLSearchParams(search);
+            next.delete("workspace_id");
+            next.delete("conversation_id");
+            setSearch(next, { replace: true });
             client.removeQueries({ queryKey: ["conversation"] });
           }}
         >
@@ -294,8 +315,13 @@ function Shell({ user }: { user: { name: string; email: string } }) {
             <Copy size={19} />
             {t("savedReplies")}
           </NavLink>
+          <NavLink to="/notifications">
+            <Globe size={19} />
+            {t("notifications")}
+          </NavLink>
         </nav>
         <div className="sidebar-bottom">
+          <PresenceToggle key={w.id} workspace={w} />
           <Language />
           <div className="identity">
             <span className="avatar">
@@ -330,6 +356,10 @@ function Shell({ user }: { user: { name: string; email: string } }) {
       <main className="main">
         <Routes>
           <Route
+            path="/notifications"
+            element={<NotificationsPage key={w.id} workspace={w} />}
+          />
+          <Route
             path="/templates"
             element={<TemplatesPage key={w.id} workspace={w} />}
           />
@@ -350,8 +380,11 @@ function Shell({ user }: { user: { name: string; email: string } }) {
 }
 function InboxPage({ workspace: w }: { workspace: Workspace }) {
   const { t } = useTranslation();
+  const [routeSearch] = useSearchParams();
   const [status, setStatus] = useState("open"),
-    [selected, setSelected] = useState<string>(),
+    [selected, setSelected] = useState<string | undefined>(
+      routeSearch.get("conversation_id") ?? undefined,
+    ),
     [search, setSearch] = useState(""),
     [query, setQuery] = useState(""),
     [assignee, setAssignee] = useState("all"),

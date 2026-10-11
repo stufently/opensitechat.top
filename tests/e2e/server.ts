@@ -61,6 +61,13 @@ await new AIService(pool, providers).configure(owner.actor, site.id, {
   call_limit: 50,
 });
 const authPool = new Pool({ connectionString: c.authUrl });
+const secondWorkspace = (
+  await authPool.query("SELECT create_workspace($1,$2,$3)AS id", [
+    owner.actor.userId,
+    "Second browser workspace",
+    "selfhosted",
+  ])
+).rows[0].id as string;
 const identityKey = await new VisitorService(
   pool,
   authPool,
@@ -123,6 +130,7 @@ const website = createServer((req, res) => {
           email: owner.email,
           password: owner.password,
           workspace: owner.actor.workspaceId,
+          second_workspace: secondWorkspace,
           site: site.id,
         })
       : `<!doctype html><html lang="en"><meta charset="utf-8"><title>Widget test website</title><body><h1>Example website</h1><p>A real visitor page.</p><script src="${c.publicUrl}/widget/loader.js" data-site="${site.public_key}" defer></script></body></html>`,

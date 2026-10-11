@@ -2,7 +2,9 @@ import { test, expect, vi } from "vitest";
 import nodemailer from "nodemailer";
 import { createServer, type Socket } from "node:net";
 import { createSMTPVisitorMail } from "../packages/adapters/src/mail/smtp.js";
+import { createSafeSMTPTransport } from "../packages/adapters/src/mail/transport.js";
 import { testConfig } from "../packages/test-support/src/config.js";
+import { plaintextSMTPFixture } from "./fixtures/plaintext-smtp.js";
 test.each([
   "smtp://localhost:25?logger=true&debug=true&connectionTimeout=0&greetingTimeout=0&socketTimeout=0",
   `smtp://localhost:25?url=${encodeURIComponent("smtp://localhost:25?logger=true&debug=true&connectionTimeout=0&greetingTimeout=0&socketTimeout=0")}`,
@@ -11,22 +13,21 @@ test.each([
   (smtpUrl) => {
     const create = vi.spyOn(nodemailer, "createTransport");
     try {
-      createSMTPVisitorMail({
-        ...testConfig(),
-        smtpUrl,
-      });
+      const transport = createSafeSMTPTransport(smtpUrl);
       const options = create.mock.results[0]!.value.transporter.options;
       expect(options.logger).toBe(false);
       expect(options.debug).toBe(false);
       expect(options.connectionTimeout).toBe(5000);
       expect(options.greetingTimeout).toBe(5000);
       expect(options.socketTimeout).toBe(5000);
+      transport.close();
     } finally {
       create.mockRestore();
     }
   },
 );
 test("SMTP visitor mail carries a one-time link without chat history and is disabled without configuration", async () => {
+  const smtpDouble = plaintextSMTPFixture();
   expect(createSMTPVisitorMail(testConfig())).toBeUndefined();
   let delivered = "";
   const sockets = new Set<Socket>();
@@ -77,6 +78,7 @@ test("SMTP visitor mail carries a one-time link without chat history and is disa
     expect(delivered).not.toContain("text/html");
     expect(delivered).not.toContain("Authorization");
   } finally {
+    smtpDouble.mockRestore();
     for (const socket of sockets) socket.destroy();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

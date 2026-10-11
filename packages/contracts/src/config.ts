@@ -1,5 +1,6 @@
 import { Type, type Static } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
+import { createECDH, timingSafeEqual } from "node:crypto";
 export const ConfigSchema = Type.Object({
   cliProfiles: Type.Optional(
     Type.Array(
@@ -40,6 +41,13 @@ export const ConfigSchema = Type.Object({
   signup: Type.Boolean(),
   smtpUrl: Type.Optional(Type.String()),
   fromEmail: Type.String(),
+  pushVapid: Type.Optional(
+    Type.Object({
+      subject: Type.String(),
+      publicKey: Type.String(),
+      privateKey: Type.String(),
+    }),
+  ),
 });
 export type AppConfig = Static<typeof ConfigSchema>;
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -91,7 +99,50 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     signup: env.APP_MODE === "saas",
     smtpUrl: env.SMTP_URL,
     fromEmail: env.FROM_EMAIL ?? "OpenSiteChat <noreply@localhost>",
+    pushVapid:
+      env.VAPID_SUBJECT && env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY
+        ? {
+            subject: env.VAPID_SUBJECT,
+            publicKey: env.VAPID_PUBLIC_KEY,
+            privateKey: env.VAPID_PRIVATE_KEY,
+          }
+        : undefined,
   };
+  if (
+    [env.VAPID_SUBJECT, env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY].some(
+      Boolean,
+    )
+  ) {
+    if (!config.pushVapid)
+      throw new Error(
+        "VAPID configuration must include subject, public and private keys",
+      );
+    try {
+      const { subject, publicKey, privateKey } = config.pushVapid;
+      const url = new URL(subject);
+      if (
+        !["mailto:", "https:"].includes(url.protocol) ||
+        url.username ||
+        url.password ||
+        subject.length > 2048 ||
+        (url.protocol === "mailto:" &&
+          (!url.pathname.includes("@") || url.search || url.hash))
+      )
+        throw new Error();
+      if (
+        !/^[A-Za-z0-9_-]{87}$/.test(publicKey) ||
+        !/^[A-Za-z0-9_-]{43}$/.test(privateKey)
+      )
+        throw new Error();
+      const curve = createECDH("prime256v1");
+      curve.setPrivateKey(Buffer.from(privateKey, "base64url"));
+      const publicBytes = Buffer.from(publicKey, "base64url");
+      if (!timingSafeEqual(curve.getPublicKey(), publicBytes))
+        throw new Error();
+    } catch {
+      throw new Error("Invalid VAPID subject or key pair");
+    }
+  }
   // URL validation is explicit; TypeBox format registries vary between runtimes.
   if (config.storageS3) {
     if (

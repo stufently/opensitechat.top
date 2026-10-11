@@ -15,6 +15,12 @@ import {
   type InboxFilters,
 } from "../../../../packages/domain/src/conversations/inbox.js";
 import { withTenant } from "../../../../packages/db/src/tenant-transaction.js";
+import { Temporal } from "@js-temporal/polyfill";
+import {
+  DEFAULT_SCHEDULE,
+  currentOrNextOpen,
+  type BusinessSchedule,
+} from "../../../../packages/domain/src/notifications/schedule.js";
 const Message = object({
   client_message_id: UUID,
   body: Type.String({ maxLength: 16000 }),
@@ -118,7 +124,7 @@ export async function registerConversations(
   );
   app.get("/api/v1/widget/config", async (req) => {
     const a = await visitor(req);
-    return withTenant(pool, a.workspaceId, async (tx) => {
+    const data = await withTenant(pool, a.workspaceId, async (tx) => {
       const site = (
         await tx.query(
           "SELECT public_key,name,default_locale,settings FROM sites WHERE id=$1",
@@ -126,6 +132,17 @@ export async function registerConversations(
         )
       ).rows[0];
       return {
+        schedule: (
+          await tx.query(
+            "SELECT timezone,weekly,exceptions FROM business_schedules WHERE site_id=$1 ORDER BY version DESC LIMIT 1",
+            [a.siteId],
+          )
+        ).rows[0] as BusinessSchedule | undefined,
+        operators_online: (
+          await tx.query(
+            "SELECT EXISTS(SELECT 1 FROM memberships WHERE state='active' AND available AND last_seen_at>now()-interval'60 seconds')AS online",
+          )
+        ).rows[0].online as boolean,
         site,
         capabilities: { email_continuation: emailAvailable },
         allowed_origins: (
@@ -140,6 +157,35 @@ export async function registerConversations(
         ),
       };
     });
+    const { schedule = DEFAULT_SCHEDULE, operators_online, ...config } = data;
+    const now = Temporal.Now.instant();
+    let next: Temporal.Instant | null = null;
+    const date = now
+      .toZonedDateTimeISO(schedule.timezone)
+      .toPlainDate()
+      .toString();
+    if (
+      schedule.weekly.length ||
+      schedule.exceptions.some(
+        (row) => row.date >= date && row.intervals.length,
+      )
+    ) {
+      try {
+        next = currentOrNextOpen(now, schedule);
+      } catch (error) {
+        if (!(error instanceof DomainError && error.code === "NO_OPENING"))
+          throw error;
+      }
+    }
+    const open = !!next && Temporal.Instant.compare(next, now) === 0;
+    return {
+      ...config,
+      availability: {
+        open,
+        operators_online,
+        next_open_at: open ? null : (next?.toString() ?? null),
+      },
+    };
   });
   app.get("/api/v1/widget/conversations/active", async (req) => ({
     conversation: await chat.active(await visitor(req)),

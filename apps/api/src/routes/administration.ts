@@ -22,25 +22,6 @@ const Settings = Type.Object(
     ),
     fallback_contact: Type.Optional(Type.String({ maxLength: 300 })),
     collect_page_url: Type.Optional(Type.Boolean()),
-    schedule: Type.Optional(
-      Type.Object(
-        {
-          timezone: Type.String({ maxLength: 80 }),
-          intervals: Type.Array(
-            Type.Object(
-              {
-                day: Type.Integer({ minimum: 0, maximum: 6 }),
-                start: Type.String({ pattern: "^[0-2][0-9]:[0-5][0-9]$" }),
-                end: Type.String({ pattern: "^[0-2][0-9]:[0-5][0-9]$" }),
-              },
-              { additionalProperties: false },
-            ),
-            { maxItems: 21 },
-          ),
-        },
-        { additionalProperties: false },
-      ),
-    ),
   },
   { additionalProperties: false },
 );
@@ -111,18 +92,6 @@ export async function registerAdministration(
       memberTx(pool, await actor(req), async (tx, a) => {
         requireRole(a, "admin");
         const settings = req.body.settings;
-        if (settings?.schedule) {
-          try {
-            new Intl.DateTimeFormat("en", {
-              timeZone: settings.schedule.timezone,
-            });
-          } catch {
-            throw new DomainError(422, "INVALID_TIMEZONE");
-          }
-          for (const x of settings.schedule.intervals)
-            if (x.start >= x.end || x.start > "23:59" || x.end > "23:59")
-              throw new DomainError(422, "INVALID_SCHEDULE");
-        }
         const row = (
           await tx.query(
             "UPDATE sites SET name=COALESCE($2,name),settings=COALESCE($3,settings),version=version+1,updated_at=now()WHERE id=$1 AND version=$4 RETURNING *",
@@ -197,28 +166,6 @@ export async function registerAdministration(
       await service.removeMembership(await actor(req), req.params.id);
       return reply.code(204).send();
     },
-  );
-  app.post<{ Body: { available: boolean; capacity?: number } }>(
-    `${prefix}/presence`,
-    {
-      schema: {
-        body: Type.Object(
-          {
-            available: Type.Boolean(),
-            capacity: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
-          },
-          { additionalProperties: false },
-        ),
-      },
-    },
-    async (req) =>
-      memberTx(pool, await actor(req), async (tx, a) => {
-        await tx.query(
-          "UPDATE memberships SET available=$2,capacity=COALESCE($3,capacity),last_seen_at=now()WHERE id=$1",
-          [a.membershipId, req.body.available, req.body.capacity ?? null],
-        );
-        return { ok: true };
-      }),
   );
   app.get(`${prefix}/audit`, async (req) =>
     memberTx(pool, await actor(req), async (tx, a) => {

@@ -149,6 +149,7 @@ const en = {
   theme: "Widget color",
   greeting: "Welcome message",
   schedule: "Working hours",
+  notifications: "Notifications",
   unknown: "Not provided",
   versionConflict: "This conversation changed. Refresh and try again.",
 };
@@ -299,6 +300,7 @@ const ru = {
   theme: "Цвет виджета",
   greeting: "Приветствие",
   schedule: "Часы работы",
+  notifications: "Уведомления",
   unknown: "Не указано",
   versionConflict: "Диалог изменился. Обновите его и повторите действие.",
 };

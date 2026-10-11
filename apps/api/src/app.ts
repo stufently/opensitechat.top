@@ -1,6 +1,8 @@
 import Fastify from "fastify";
 import { createCLIProviders } from "../../../packages/adapters/src/ai/profiles.js";
 import { createSMTPVisitorMail } from "../../../packages/adapters/src/mail/smtp.js";
+import { createNotificationPort } from "../../../packages/adapters/src/notifications.js";
+import { registerNotifications } from "./routes/notifications.js";
 import { AIService } from "../../../packages/domain/src/ai/service.js";
 import type { ConversationsService } from "../../../packages/domain/src/conversations/service.js";
 import type { StoragePort } from "../../../packages/domain/src/ports/storage.js";
@@ -128,6 +130,14 @@ export async function buildApp(
     options.attachmentService,
   );
   await registerInboxTools(app, auth, authPool, pool, config.hashingKey);
+  await registerNotifications(
+    app,
+    config,
+    auth,
+    authPool,
+    pool,
+    createNotificationPort(config),
+  );
   await registerConversations(
     app,
     config,

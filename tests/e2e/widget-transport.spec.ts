@@ -1,4 +1,54 @@
 import { test, expect } from "@playwright/test";
+
+test("a queued typing callback cannot use a conversation cleared by reset", async ({
+  browser,
+}) => {
+  const context = await browser.newContext();
+  try {
+    await context.addInitScript(() => {
+      const original = window.setTimeout.bind(window),
+        callbacks: Array<() => void> = [];
+      Object.defineProperty(window, "oscQueuedTyping", { value: callbacks });
+      window.setTimeout = ((handler: any, timeout?: number, ...args: any[]) => {
+        if (timeout === 400 && typeof handler === "function")
+          callbacks.push(() => handler(...args));
+        return original(handler, timeout, ...args);
+      }) as typeof window.setTimeout;
+    });
+    const page = await context.newPage();
+    await page.goto("http://localhost:6433");
+    const frame = page.frameLocator('iframe[title="OpenSiteChat support"]');
+    await frame.getByRole("button", { name: "Chat with us" }).click();
+    await frame
+      .getByRole("textbox", { name: "Write a message…" })
+      .fill("Typing reset regression");
+    await frame.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(
+      frame.getByText("Typing reset regression", { exact: true }),
+    ).toBeVisible();
+    await frame
+      .getByRole("textbox", { name: "Write a message…" })
+      .fill("old typing draft");
+    const child = page
+      .frames()
+      .find((value) => value.url().includes("/widget/"))!;
+    await expect
+      .poll(() =>
+        child.evaluate(() => Reflect.get(window, "oscQueuedTyping").length),
+      )
+      .toBeGreaterThan(0);
+    await page.evaluate(() => Reflect.get(window, "OpenSiteChat").reset());
+    await expect(
+      frame.getByRole("textbox", { name: "Write a message…" }),
+    ).toHaveValue("");
+    await expect(
+      frame.getByText("Typing reset regression", { exact: true }),
+    ).toHaveCount(0);
+    await child.evaluate(() => Reflect.get(window, "oscQueuedTyping").at(-1)());
+  } finally {
+    await context.close().catch(() => {});
+  }
+});
 import { randomUUID } from "node:crypto";
 
 test("a retired session response cannot disable an already ready replacement socket", async ({
@@ -80,7 +130,9 @@ test("a retired session response cannot disable an already ready replacement soc
     release!();
     await page.waitForTimeout(500);
     await expect(
-      frame.getByText("We’re here to help", { exact: true }),
+      frame.getByText("Leave a message — we’ll reply when available", {
+        exact: true,
+      }),
     ).toBeVisible();
     // A fresh subscription can receive its first heads hint at the server's 5s tick.
     await initialHint;
@@ -216,7 +268,9 @@ test("healthy WebSocket avoids empty HTTP polls; disconnected open widget uses H
       frame.getByText("TRANSPORT FALLBACK CHECK", { exact: true }),
     ).toBeVisible();
     await expect(
-      frame.getByText("We’re here to help", { exact: true }),
+      frame.getByText("Leave a message — we’ll reply when available", {
+        exact: true,
+      }),
     ).toBeVisible();
     await page.waitForTimeout(500);
     const healthyReads = reads;

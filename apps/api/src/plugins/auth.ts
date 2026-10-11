@@ -5,7 +5,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { fromNodeHeaders } from "better-auth/node";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import type { Pool } from "pg";
-import nodemailer from "nodemailer";
+import { sendSMTP } from "../../../../packages/adapters/src/mail/transport.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { AppConfig } from "../../../../packages/contracts/src/config.js";
 import {
@@ -16,9 +16,7 @@ import * as schema from "../../../../packages/db/src/schema/auth.js";
 export function createAuth(pool: Pool, c: AppConfig) {
   const mail = async (to: string, url: string, subject: string) => {
     if (!c.smtpUrl) throw new DomainError(503, "EMAIL_NOT_CONFIGURED");
-    await nodemailer
-      .createTransport(c.smtpUrl)
-      .sendMail({ from: c.fromEmail, to, subject, text: `${subject}\n${url}` });
+    await sendSMTP(c, { to, subject, text: `${subject}\n${url}` });
   };
   return betterAuth({
     logger: { disabled: true },
@@ -196,7 +194,7 @@ export async function registerAuth(
     return {
       items: (
         await pool.query(
-          "SELECT workspace_id AS id,workspace_name AS name,role,id AS membership_id FROM auth_workspace_memberships WHERE user_id=$1 AND state='active' AND lifecycle='active'",
+          "SELECT workspace_id AS id,workspace_name AS name,role,id AS membership_id FROM auth_workspace_memberships WHERE user_id=$1 AND state='active' AND lifecycle='active' ORDER BY workspace_name,workspace_id",
           [session.user.id],
         )
       ).rows,
