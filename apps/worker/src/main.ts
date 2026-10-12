@@ -11,6 +11,9 @@ import { createNotificationPort } from "../../../packages/adapters/src/notificat
 import { startKnowledgeImportWorker } from "./handlers/knowledge.js";
 import { ImportsService } from "../../../packages/domain/src/knowledge/imports.js";
 import { createKnowledgeFetchPort } from "../../../packages/adapters/src/network/safe-https.js";
+import { startServiceCycleWorker } from "./handlers/service-cycles.js";
+import { AssignmentService } from "../../../packages/domain/src/conversations/assignment.js";
+import { SLAService } from "../../../packages/domain/src/reporting/sla.js";
 import {
   readOperationsState,
   operationsBlocked,
@@ -24,6 +27,9 @@ let dispatcher: OutboxDispatcher | undefined;
 let attachments: ReturnType<typeof startAttachmentWorker> | undefined;
 let notifications: ReturnType<typeof startNotificationWorker> | undefined;
 let knowledge: ReturnType<typeof startKnowledgeImportWorker> | undefined;
+let assignment: ReturnType<typeof startServiceCycleWorker> | undefined;
+let sla: ReturnType<typeof startServiceCycleWorker> | undefined;
+let serviceTenant: Pool | undefined;
 let service: NotificationService | undefined;
 let timer: ReturnType<typeof setInterval> | undefined;
 let cleanupPromise: Promise<void> | undefined;
@@ -36,8 +42,10 @@ async function cleanup() {
       attachments?.stop(),
       notifications ? notifications.stop() : service?.stop(),
       knowledge?.stop(),
+      assignment?.stop(),
+      sla?.stop(),
     ]);
-    await Promise.all([pool?.end(), tenant?.end()]);
+    await Promise.all([pool?.end(), tenant?.end(), serviceTenant?.end()]);
   })();
   return cleanupPromise;
 }
@@ -102,6 +110,35 @@ async function start() {
   knowledge = startKnowledgeImportWorker(
     pool,
     new ImportsService(tenant, createKnowledgeFetchPort()),
+  );
+  serviceTenant = new Pool({
+    connectionString: config.tenantUrl,
+    max: 4,
+    connectionTimeoutMillis: 5000,
+  });
+  const serviceBlocked = async () => {
+    try {
+      return (
+        stopping ||
+        operationsBlocked(await readOperationsState(config.operationsStatePath))
+      );
+    } catch {
+      return true;
+    }
+  };
+  assignment = startServiceCycleWorker(
+    pool,
+    new AssignmentService(serviceTenant),
+    serviceBlocked,
+    5000,
+    "assignment",
+  );
+  sla = startServiceCycleWorker(
+    pool,
+    new SLAService(serviceTenant),
+    serviceBlocked,
+    15000,
+    "sla",
   );
   let busy = false;
   timer = setInterval(async () => {

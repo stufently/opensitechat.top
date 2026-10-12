@@ -73,8 +73,10 @@ export async function registerNotifications(
                 Type.Literal("message.created"),
                 Type.Literal("conversation.handoff"),
                 Type.Literal("conversation.assigned"),
+                Type.Literal("sla.breached"),
+                Type.Literal("sla.escalated"),
               ]),
-              { maxItems: 3, uniqueItems: true },
+              { maxItems: 5, uniqueItems: true },
             ),
           ),
           quiet_hours: Type.Optional(

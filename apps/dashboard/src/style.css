@@ -1203,3 +1203,40 @@ small {
     padding: 12px;
   }
 }
+.report-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+.report-filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.report-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 16px;
+}
+.report-metrics > div {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.report-metrics dd {
+  margin: 8px 0 0;
+  font-size: 1.4rem;
+}
+.engagement-editor {
+  margin-top: 16px;
+}
+.engagement-editor fieldset {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.engagement-editor label {
+  display: grid;
+  gap: 6px;
+}

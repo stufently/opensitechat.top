@@ -2,7 +2,9 @@ export type NotificationChannel = "email" | "push";
 export type NotificationEventType =
   | "message.created"
   | "conversation.handoff"
-  | "conversation.assigned";
+  | "conversation.assigned"
+  | "sla.breached"
+  | "sla.escalated";
 export type NotificationErrorCode =
   | "UNAVAILABLE"
   | "TIMEOUT"

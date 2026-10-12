@@ -1,6 +1,6 @@
 # Реализация: проверенные этапы
 
-Обновлено 2026-10-11. Основной план содержит17 задач; здесь фактический статус закрытой альфы, а не заявление о публичной v1.
+Обновлено 2026-10-12. Основной план содержит17 задач; здесь фактический статус закрытой альфы, а не заявление о публичной v1.
 
 Bootstrap: Node24/pnpm workspace, API/worker bundle, PostgreSQL17/pgvector migration lifecycle, schema checksum readiness, Docker Compose config. Commit `d701984`.
 
@@ -61,3 +61,7 @@ Task11 implemented and reviewed: immutable knowledge candidates/history/manual p
 Final backend/Vitest verification484/484 in74files PASS396.25s, start2026-10-12 00:12:37UTC. Initial restore6failures corrected with finite technical-table exception plus effective privilege rejection;40/3restore PASS17.72s. Subsequent changes only dashboardCSS/browser tests, preserving all domain/Vitest input hashes. Final browser66/66 PASS320.397s across3engines; first60/66 failed matrix preserved as diagnosis. Types/lint/build/diff PASS, final72source inventory709147973455b9a4431e654404788512a6eaf26d86de80e6f58ae3a415d1ef51 verified.
 
 Actual Codex bounded reviews produced fixes and finalclean14.131s evaluation/17.579s backend follow-ups; Grok two60s emptytimeouts plus20.040s adaptertimeout and AGY login requirement remain incomplete reviews. Synthetic100/100 is harness_only/qualityfalse. Actual app-profile100question/manual quality, real20sitecase approval, productiondelivery and fullrelease gates remain external acceptance. All own CLI/browser profiles/processes closed; subsequentTasks12–17 continue.
+
+Task12 implemented: fair capacity-bound assignment, immutable business-hour SLA cycles/escalation, per-closure CSAT/explicit AI confirmation, repeatable-read aggregate reports/CSV, three visible starter questions and consented delayed invitation, bounded separate workers and opt-in Admin notifications. [Operations](../operations/service-metrics.md), [review corrections](../reviews/2026-10-12-service-metrics-resolution.md), [acceptance](task12-service-metrics/report.md).
+
+Frozen 40-source inventory d891148ca032bf0ade51e690fbe250e0043304cb97795f14bd877080af8c365e verified after all checks. Vitest523/523 in81files PASS401.48s; types/lint/build/diff PASS. Targeted browser12/12 PASS, but full matrix69/78 PASS,9FAIL440.274s: shared fixture Owner exhausts correct capacity5 between scenarios, causing HTTP409 and subsequent cleanup cascade. Full browser acceptance remains FAIL. Actual Codex also found a bootstrap recent-restore race after final scoped R5 review; readiness gate and held-response regression, plus canonical fixture isolation, are mandatory FIRST Task13 work before API/webhooks/WS. These issues are recorded, not claimed fixed. Grok20s empty timeout and AGY25.06s authentication requirement remain NOT PASS. Tasks13–17 continue; no public release/payment/real-model or delivery acceptance inferred.

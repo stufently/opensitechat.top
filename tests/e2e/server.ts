@@ -123,7 +123,9 @@ const attachmentWorker = startAttachmentWorker(
 );
 const website = createServer((req, res) => {
   const requestedSite =
-    /^\/site\/([a-f0-9]{48})$/.exec(req.url ?? "")?.[1] ?? site.public_key;
+    /^\/site\/([a-f0-9]{48})$/.exec(
+      new URL(req.url ?? "/", "http://localhost:6433").pathname,
+    )?.[1] ?? site.public_key;
   if (
     req.method === "POST" &&
     ["/setup-test/reset", "/setup-test/expire", "/setup-test/restore"].includes(

@@ -8,7 +8,11 @@ import {
   DomainError,
 } from "../../../../packages/contracts/src/common.js";
 import { getMember, type AuthInstance } from "../plugins/auth.js";
-import { VisitorService } from "../../../../packages/domain/src/identity/visitor.js";
+import {
+  VisitorService,
+  assertVisitor,
+} from "../../../../packages/domain/src/identity/visitor.js";
+import { DEFAULT_ENGAGEMENT } from "../../../../packages/domain/src/sites/engagement.js";
 import { ConversationsService } from "../../../../packages/domain/src/conversations/service.js";
 import {
   InboxService,
@@ -130,6 +134,7 @@ export async function registerConversations(
   app.get("/api/v1/widget/config", async (req) => {
     const a = await visitor(req);
     const data = await withTenant(pool, a.workspaceId, async (tx) => {
+      await assertVisitor(tx, a);
       const site = (
         await tx.query(
           "SELECT public_key,name,default_locale,settings FROM sites WHERE id=$1",
@@ -149,6 +154,13 @@ export async function registerConversations(
           )
         ).rows[0].online as boolean,
         site,
+        engagement:
+          (
+            await tx.query(
+              "SELECT settings FROM site_engagement WHERE site_id=$1",
+              [a.siteId],
+            )
+          ).rows[0]?.settings ?? DEFAULT_ENGAGEMENT,
         capabilities: { email_continuation: emailAvailable },
         allowed_origins: (
           await tx.query(

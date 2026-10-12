@@ -21,6 +21,8 @@ export const NOTIFICATION_EVENTS: NotificationEventType[] = [
   "message.created",
   "conversation.handoff",
   "conversation.assigned",
+  "sla.breached",
+  "sla.escalated",
 ];
 export type PreferencesOptions = {
   masterKey: string;
@@ -177,7 +179,7 @@ export class PreferencesService {
     if (
       patch.event_types !== undefined &&
       (!Array.isArray(patch.event_types) ||
-        patch.event_types.length > 3 ||
+        patch.event_types.length > NOTIFICATION_EVENTS.length ||
         new Set(patch.event_types).size !== patch.event_types.length ||
         patch.event_types.some((t) => !NOTIFICATION_EVENTS.includes(t)))
     )

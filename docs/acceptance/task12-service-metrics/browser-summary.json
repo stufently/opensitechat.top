@@ -1,0 +1,487 @@
+{
+  "scope": "Frozen Task12 full browser matrix; failed acceptance preserved; shared fixture capacity correction is mandatory first Task13 work",
+  "source_inventory_sha256": "d891148ca032bf0ade51e690fbe250e0043304cb97795f14bd877080af8c365e",
+  "stats": {
+    "startTime": "2026-10-12T01:48:23.087Z",
+    "duration": 440274.42,
+    "expected": 69,
+    "skipped": 0,
+    "unexpected": 9,
+    "flaky": 0
+  },
+  "cases": [
+    {
+      "title": "Owner sees honest CLI accounting and explicitly resolves an unknown call",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 3177
+    },
+    {
+      "title": "Owner sees honest CLI accounting and explicitly resolves an unknown call",
+      "project": "firefox",
+      "status": "expected",
+      "duration_ms": 3327
+    },
+    {
+      "title": "Owner sees honest CLI accounting and explicitly resolves an unknown call",
+      "project": "webkit",
+      "status": "expected",
+      "duration_ms": 3943
+    },
+    {
+      "title": "autopilot requires twenty manual reviews and explicit approval (en)",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 13787
+    },
+    {
+      "title": "autopilot requires twenty manual reviews and explicit approval (ru)",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 14320
+    },
+    {
+      "title": "autopilot requires twenty manual reviews and explicit approval (en)",
+      "project": "firefox",
+      "status": "expected",
+      "duration_ms": 14342
+    },
+    {
+      "title": "autopilot requires twenty manual reviews and explicit approval (ru)",
+      "project": "firefox",
+      "status": "expected",
+      "duration_ms": 15185
+    },
+    {
+      "title": "autopilot requires twenty manual reviews and explicit approval (en)",
+      "project": "webkit",
+      "status": "expected",
+      "duration_ms": 14411
+    },
+    {
+      "title": "autopilot requires twenty manual reviews and explicit approval (ru)",
+      "project": "webkit",
+      "status": "expected",
+      "duration_ms": 14566
+    },
+    {
+      "title": "copilot uses public selections and waits for an explicit human send",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 7546
+    },
+    {
+      "title": "copilot uses public selections and waits for an explicit human send",
+      "project": "firefox",
+      "status": "expected",
+      "duration_ms": 9752
+    },
+    {
+      "title": "copilot uses public selections and waits for an explicit human send",
+      "project": "webkit",
+      "status": "unexpected",
+      "duration_ms": 13544
+    },
+    {
+      "title": "changed sources require human confirmation and attributed retries survive reload",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 3495
+    },
+    {
+      "title": "changed sources require human confirmation and attributed retries survive reload",
+      "project": "firefox",
+      "status": "unexpected",
+      "duration_ms": 30094
+    },
+    {
+      "title": "changed sources require human confirmation and attributed retries survive reload",
+      "project": "webkit",
+      "status": "unexpected",
+      "duration_ms": 7023
+    },
+    {
+      "title": "visitor and operator exchange a real message; private notes stay private and pending messages survive reload",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 4417
+    },
+    {
+      "title": "visitor and operator exchange a real message; private notes stay private and pending messages survive reload",
+      "project": "firefox",
+      "status": "unexpected",
+      "duration_ms": 8892
+    },
+    {
+      "title": "visitor and operator exchange a real message; private notes stay private and pending messages survive reload",
+      "project": "webkit",
+      "status": "unexpected",
+      "duration_ms": 7823
+    },
+    {
+      "title": "identify rotates history; reset clears other tabs; email scanners do not consume continuation",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 1588
+    },
+    {
+      "title": "identify rotates history; reset clears other tabs; email scanners do not consume continuation",
+      "project": "firefox",
+      "status": "expected",
+      "duration_ms": 5127
+    },
+    {
+      "title": "identify rotates history; reset clears other tabs; email scanners do not consume continuation",
+      "project": "webkit",
+      "status": "expected",
+      "duration_ms": 2683
+    },
+    {
+      "title": "private image attachments and contact/template tools work without exposing a note to the visitor",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 5980
+    },
+    {
+      "title": "private image attachments and contact/template tools work without exposing a note to the visitor",
+      "project": "firefox",
+      "status": "unexpected",
+      "duration_ms": 13505
+    },
+    {
+      "title": "private image attachments and contact/template tools work without exposing a note to the visitor",
+      "project": "webkit",
+      "status": "unexpected",
+      "duration_ms": 12650
+    },
+    {
+      "title": "a knowledge gap creates a manually answered unpublished FAQ (en)",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 998
+    },
+    {
+      "title": "a knowledge gap creates a manually answered unpublished FAQ (ru)",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 1070
+    },
+    {
+      "title": "a knowledge gap creates a manually answered unpublished FAQ (en)",
+      "project": "firefox",
+      "status": "expected",
+      "duration_ms": 3429
+    },
+    {
+      "title": "a knowledge gap creates a manually answered unpublished FAQ (ru)",
+      "project": "firefox",
+      "status": "expected",
+      "duration_ms": 1699
+    },
+    {
+      "title": "a knowledge gap creates a manually answered unpublished FAQ (en)",
+      "project": "webkit",
+      "status": "expected",
+      "duration_ms": 1585
+    },
+    {
+      "title": "a knowledge gap creates a manually answered unpublished FAQ (ru)",
+      "project": "webkit",
+      "status": "expected",
+      "duration_ms": 1459
+    },
+    {
+      "title": "an unavailable import status can be refreshed without reimporting",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 749
+    },
+    {
+      "title": "an unavailable import status can be refreshed without reimporting",
+      "project": "firefox",
+      "status": "expected",
+      "duration_ms": 1130
+    },
+    {
+      "title": "an unavailable import status can be refreshed without reimporting",
+      "project": "webkit",
+      "status": "expected",
+      "duration_ms": 1039
+    },
+    {
+      "title": "knowledge candidates preserve publication and history (en)",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 1485
+    },
+    {
+      "title": "knowledge candidates preserve publication and history (ru)",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 1472
+    },
+    {
+      "title": "knowledge candidates preserve publication and history (en)",
+      "project": "firefox",
+      "status": "expected",
+      "duration_ms": 2564
+    },
+    {
+      "title": "knowledge candidates preserve publication and history (ru)",
+      "project": "firefox",
+      "status": "expected",
+      "duration_ms": 2442
+    },
+    {
+      "title": "knowledge candidates preserve publication and history (en)",
+      "project": "webkit",
+      "status": "expected",
+      "duration_ms": 2237
+    },
+    {
+      "title": "knowledge candidates preserve publication and history (ru)",
+      "project": "webkit",
+      "status": "expected",
+      "duration_ms": 2162
+    },
+    {
+      "title": "Russian mobile dashboard keeps navigation and published knowledge usable",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 820
+    },
+    {
+      "title": "Russian mobile dashboard keeps navigation and published knowledge usable",
+      "project": "firefox",
+      "status": "expected",
+      "duration_ms": 1212
+    },
+    {
+      "title": "Russian mobile dashboard keeps navigation and published knowledge usable",
+      "project": "webkit",
+      "status": "expected",
+      "duration_ms": 1116
+    },
+    {
+      "title": "operator controls availability, quiet hours and versioned working hours with unavailable channels disabled",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 1768
+    },
+    {
+      "title": "a notification link selects an authorized workspace and keeps it after navigation",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 982
+    },
+    {
+      "title": "push permission requires a click and the browser subscription excludes expirationTime",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 814
+    },
+    {
+      "title": "operator controls availability, quiet hours and versioned working hours with unavailable channels disabled",
+      "project": "firefox",
+      "status": "expected",
+      "duration_ms": 2062
+    },
+    {
+      "title": "a notification link selects an authorized workspace and keeps it after navigation",
+      "project": "firefox",
+      "status": "expected",
+      "duration_ms": 1685
+    },
+    {
+      "title": "push permission requires a click and the browser subscription excludes expirationTime",
+      "project": "firefox",
+      "status": "expected",
+      "duration_ms": 1314
+    },
+    {
+      "title": "operator controls availability, quiet hours and versioned working hours with unavailable channels disabled",
+      "project": "webkit",
+      "status": "expected",
+      "duration_ms": 2039
+    },
+    {
+      "title": "a notification link selects an authorized workspace and keeps it after navigation",
+      "project": "webkit",
+      "status": "expected",
+      "duration_ms": 1408
+    },
+    {
+      "title": "push permission requires a click and the browser subscription excludes expirationTime",
+      "project": "webkit",
+      "status": "expected",
+      "duration_ms": 1160
+    },
+    {
+      "title": "reports, closure ratings and consent-aware starters (en)",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 3443
+    },
+    {
+      "title": "reports, closure ratings and consent-aware starters (ru)",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 3506
+    },
+    {
+      "title": "feedback request from a reset identity cannot disable the next visitor",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 1765
+    },
+    {
+      "title": "new conversation owns delayed history and realtime peer state",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 9287
+    },
+    {
+      "title": "reports, closure ratings and consent-aware starters (en)",
+      "project": "firefox",
+      "status": "expected",
+      "duration_ms": 6139
+    },
+    {
+      "title": "reports, closure ratings and consent-aware starters (ru)",
+      "project": "firefox",
+      "status": "expected",
+      "duration_ms": 5310
+    },
+    {
+      "title": "feedback request from a reset identity cannot disable the next visitor",
+      "project": "firefox",
+      "status": "expected",
+      "duration_ms": 2558
+    },
+    {
+      "title": "new conversation owns delayed history and realtime peer state",
+      "project": "firefox",
+      "status": "unexpected",
+      "duration_ms": 1811
+    },
+    {
+      "title": "reports, closure ratings and consent-aware starters (en)",
+      "project": "webkit",
+      "status": "expected",
+      "duration_ms": 4956
+    },
+    {
+      "title": "reports, closure ratings and consent-aware starters (ru)",
+      "project": "webkit",
+      "status": "expected",
+      "duration_ms": 4533
+    },
+    {
+      "title": "feedback request from a reset identity cannot disable the next visitor",
+      "project": "webkit",
+      "status": "expected",
+      "duration_ms": 2283
+    },
+    {
+      "title": "new conversation owns delayed history and realtime peer state",
+      "project": "webkit",
+      "status": "unexpected",
+      "duration_ms": 1474
+    },
+    {
+      "title": "Owner wizard uses the one-use expiring token and explains unavailable email; expired token cannot submit",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 1080
+    },
+    {
+      "title": "Owner wizard uses the one-use expiring token and explains unavailable email; expired token cannot submit",
+      "project": "firefox",
+      "status": "expected",
+      "duration_ms": 2571
+    },
+    {
+      "title": "Owner wizard uses the one-use expiring token and explains unavailable email; expired token cannot submit",
+      "project": "webkit",
+      "status": "expected",
+      "duration_ms": 1163
+    },
+    {
+      "title": "a queued typing callback cannot use a conversation cleared by reset",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 1576
+    },
+    {
+      "title": "a retired session response cannot disable an already ready replacement socket",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 9338
+    },
+    {
+      "title": "a cursor arriving during an older HTTP snapshot is drained without another message",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 669
+    },
+    {
+      "title": "healthy WebSocket avoids empty HTTP polls; disconnected open widget uses HTTP fallback",
+      "project": "chromium",
+      "status": "expected",
+      "duration_ms": 19241
+    },
+    {
+      "title": "a queued typing callback cannot use a conversation cleared by reset",
+      "project": "firefox",
+      "status": "expected",
+      "duration_ms": 925
+    },
+    {
+      "title": "a retired session response cannot disable an already ready replacement socket",
+      "project": "firefox",
+      "status": "expected",
+      "duration_ms": 8572
+    },
+    {
+      "title": "a cursor arriving during an older HTTP snapshot is drained without another message",
+      "project": "firefox",
+      "status": "expected",
+      "duration_ms": 1287
+    },
+    {
+      "title": "healthy WebSocket avoids empty HTTP polls; disconnected open widget uses HTTP fallback",
+      "project": "firefox",
+      "status": "expected",
+      "duration_ms": 19945
+    },
+    {
+      "title": "a queued typing callback cannot use a conversation cleared by reset",
+      "project": "webkit",
+      "status": "expected",
+      "duration_ms": 643
+    },
+    {
+      "title": "a retired session response cannot disable an already ready replacement socket",
+      "project": "webkit",
+      "status": "expected",
+      "duration_ms": 11374
+    },
+    {
+      "title": "a cursor arriving during an older HTTP snapshot is drained without another message",
+      "project": "webkit",
+      "status": "expected",
+      "duration_ms": 946
+    },
+    {
+      "title": "healthy WebSocket avoids empty HTTP polls; disconnected open widget uses HTTP fallback",
+      "project": "webkit",
+      "status": "expected",
+      "duration_ms": 19574
+    }
+  ],
+  "limitations": [
+    "Synthetic AI provider; no external model quality or physical email/push delivery acceptance",
+    "Controlled HTTP/peer frame delays; production writes are real",
+    "Fixture Owner capacity exhausted across scenarios; full matrix is FAIL, not PASS"
+  ]
+}

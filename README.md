@@ -17,6 +17,7 @@
 - [Учёт ИИ и SaaS CLI-профили](docs/operations/ai-accounting.md) — ограничения вызовов, неизвестные результаты, локальные корректировки Owner и границы денежного учёта.
 - [Оценка ответов ИИ](docs/operations/ai-evaluation.md) — 100 EN/RU-вопросов, фактический прогон и ручные оценки, отдельный синтетический режим.
 - [Приёмка знаний и ИИ](docs/acceptance/task11-knowledge-ai/report.md), [исправления по ревью](docs/reviews/2026-10-11-knowledge-ai-resolution.md).
+- [Назначение, SLA и отчёты](docs/operations/service-metrics.md) — рабочие циклы, оценки закрытий, UTC-снимки и приглашения с согласия посетителя; [приёмка](docs/acceptance/task12-service-metrics/report.md), [исправления по ревью](docs/reviews/2026-10-12-service-metrics-resolution.md).
 - [Знания и автопилот](docs/operations/knowledge-ai.md) — черновики и публикации, импорт страниц, приватные предложения, двадцать вопросов для допуска и передача оператору.
 - [Docker-образы с Codex/Grok](docs/operations/local-cli-images.md) — отдельная сборка программ и отдельные профили авторизации приложения.
 - [Нагрузочный стенд](tests/load/README.md) — `pnpm test:load smoke` и `pnpm test:load full`, изолированные 4CPU/8GiB, исходники и raw metrics с контрольными суммами. Ранний [30-минутный transport/domain gate](docs/acceptance/load-gate-2026-10-11-full-a5ba2e1/report.md) пройден; gate полного релиза остаётся отдельной проверкой.

@@ -164,6 +164,16 @@
     )
       return;
     const p = event.data;
+    if (
+      p.type === "osc:engagement-context" &&
+      p.consent === true &&
+      p.session_token === token
+    )
+      send({
+        type: "osc:engagement-path",
+        pathname: location.pathname.slice(0, 2048),
+        session_token: token,
+      });
     if (p.type === "osc:request-reset")
       void call("reset").catch(() => send({ type: "osc:unavailable" }));
     if (p.type === "osc:result" && typeof p.id === "string") {
@@ -193,6 +203,11 @@
         bottom: "12px",
       });
     }
+    if (p.type === "osc:invitation")
+      Object.assign(frame.style, {
+        width: p.visible ? `${Math.min(320, innerWidth - 24)}px` : "76px",
+        height: p.visible ? `${Math.min(320, innerHeight - 30)}px` : "76px",
+      });
     if (
       p.type === "osc:pending" &&
       p.session_token === token &&

@@ -8,27 +8,34 @@ import {
 import {
   withTenant,
   type TenantTx,
+  type TenantIsolation,
 } from "../../../db/src/tenant-transaction.js";
 export async function memberTx<T>(
   pool: Pool,
   actor: Member,
   fn: (tx: TenantTx, current: Member) => Promise<T>,
   workspaceLock = false,
+  isolation: TenantIsolation = "read committed",
 ) {
-  return withTenant(pool, actor.workspaceId, async (tx) => {
-    if (workspaceLock)
-      await tx.query("SELECT id FROM workspaces WHERE id=$1 FOR UPDATE", [
-        actor.workspaceId,
-      ]);
-    const row = (
-      await tx.query(
-        "SELECT m.* FROM memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE m.id=$1 AND m.user_id=$2 AND m.state='active'AND w.lifecycle='active'",
-        [actor.membershipId, actor.userId],
-      )
-    ).rows[0];
-    if (!row) throw new DomainError(404, "NOT_FOUND");
-    return fn(tx, { ...actor, role: row.role });
-  });
+  return withTenant(
+    pool,
+    actor.workspaceId,
+    async (tx) => {
+      if (workspaceLock)
+        await tx.query("SELECT id FROM workspaces WHERE id=$1 FOR UPDATE", [
+          actor.workspaceId,
+        ]);
+      const row = (
+        await tx.query(
+          "SELECT m.* FROM memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE m.id=$1 AND m.user_id=$2 AND m.state='active'AND w.lifecycle='active'",
+          [actor.membershipId, actor.userId],
+        )
+      ).rows[0];
+      if (!row) throw new DomainError(404, "NOT_FOUND");
+      return fn(tx, { ...actor, role: row.role });
+    },
+    isolation,
+  );
 }
 export async function audit(
   tx: TenantTx,

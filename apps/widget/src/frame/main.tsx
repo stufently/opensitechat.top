@@ -1,8 +1,10 @@
 /** @jsxImportSource preact */
+/** biome-ignore-all lint/suspicious/noArrayIndexKey: At most three configured starter slots have no stored identity or component state. */
 import { render } from "preact";
 import { useState, useEffect, useRef, useCallback } from "preact/hooks";
 import { ImagePicker, PrivateImage, type ImageAttachment } from "./images.js";
 import "./style.css";
+import { InvitationSession, type InvitationRule } from "./engagement.js";
 const params = new URLSearchParams(location.search),
   continuation = params.get("continuation") === "1",
   parentOrigin = continuation ? location.origin : (params.get("origin") ?? "");
@@ -140,6 +142,25 @@ const parentMessage = (data: unknown) => {
   if (validParentOrigin()) parent.postMessage(data, parentOrigin);
 };
 function Widget() {
+  const [engagement, setEngagement] = useState<{
+    starters: { label: string; text: string }[];
+    invitation: InvitationRule | null;
+  }>();
+  const [engagementConsent, setEngagementConsent] = useState(false),
+    [engagementPath, setEngagementPath] = useState<string>(),
+    [invitationVisible, setInvitationVisible] = useState(false);
+  const consentRef = useRef(false),
+    openedRef = useRef(continuation),
+    invitationSession = useRef<InvitationSession | undefined>(undefined);
+  const [ratingState, setRatingState] = useState<{
+      status: string;
+      version: number;
+      resolution_no: number;
+      rating: "good" | "bad" | null;
+      can_confirm_ai_resolution: boolean;
+    }>(),
+    [ratingBusy, setRatingBusy] = useState(false),
+    [ratingError, setRatingError] = useState(false);
   const [handlingMode, setHandlingMode] = useState<string>();
   const [handoffPending, setHandoffPending] = useState(false);
   const [handoffFailed, setHandoffFailed] = useState(false);
@@ -192,6 +213,13 @@ function Widget() {
     catchUpAgain.current = false;
     conversation.current = undefined;
     setHandlingMode(undefined);
+    setRatingState(undefined);
+    setRatingError(false);
+    setRatingBusy(false);
+    consentRef.current = false;
+    setEngagementConsent(false);
+    setEngagementPath(undefined);
+    setInvitationVisible(false);
     setHandoffPending(false);
     setHandoffFailed(false);
     cursor.current = "0";
@@ -246,12 +274,16 @@ function Widget() {
   );
   const catchUp = useCallback(
     async function catchUp() {
-      if (!conversation.current || !activeToken.current) return;
+      const target = conversation.current?.id,
+        sessionToken = activeToken.current;
+      if (!target || !sessionToken) return;
+      const ownsConversation = () =>
+        activeToken.current === sessionToken &&
+        conversation.current?.id === target;
       if (busy.current) {
         catchUpAgain.current = true;
         return;
       }
-      const sessionToken = activeToken.current;
       busy.current = true;
       catchUpAgain.current = false;
       try {
@@ -259,8 +291,9 @@ function Widget() {
           rounds = 0;
         while (more && rounds++ < 10) {
           const history = await request(
-            `/conversations/${conversation.current.id}/events?cursor=${cursor.current}`,
+            `/conversations/${target}/events?cursor=${cursor.current}`,
           );
+          if (!ownsConversation()) return;
           cursor.current = history.next_cursor;
           more = history.has_more;
           for (const event of history.items) {
@@ -288,8 +321,22 @@ function Widget() {
           });
         }
         if (more) catchUpAgain.current = true;
+        try {
+          const rating = await request(`/conversations/${target}/csat`);
+          if (ownsConversation()) {
+            setRatingState(rating);
+            conversation.current = {
+              ...conversation.current,
+              version: rating.version,
+              status: rating.status,
+              resolution_no: rating.resolution_no,
+            };
+          }
+        } catch {
+          if (ownsConversation()) setRatingState(undefined);
+        }
       } catch {
-        if (activeToken.current === sessionToken) setConnected(false);
+        if (ownsConversation()) setConnected(false);
       } finally {
         busy.current = false;
         if (catchUpAgain.current) {
@@ -308,8 +355,22 @@ function Widget() {
       setSending(true);
       setFailed(false);
       try {
-        const data = command.conversation_id
-          ? await request(
+        const create = (next: Command) =>
+          request("/conversations", {
+            method: "POST",
+            headers: { "Idempotency-Key": next.create_key },
+            body: JSON.stringify({
+              first_message: {
+                client_message_id: next.client_message_id,
+                body: next.body,
+                attachment_ids: next.attachment_ids ?? [],
+              },
+            }),
+          });
+        let data: any;
+        if (command.conversation_id) {
+          try {
+            data = await request(
               `/conversations/${command.conversation_id}/messages`,
               {
                 method: "POST",
@@ -319,18 +380,29 @@ function Widget() {
                   attachment_ids: command.attachment_ids ?? [],
                 }),
               },
+            );
+          } catch (error) {
+            if (
+              !(error instanceof Error) ||
+              error.message !== "NEW_CONVERSATION_REQUIRED" ||
+              activeToken.current !== sessionToken
             )
-          : await request("/conversations", {
-              method: "POST",
-              headers: { "Idempotency-Key": command.create_key },
-              body: JSON.stringify({
-                first_message: {
-                  client_message_id: command.client_message_id,
-                  body: command.body,
-                  attachment_ids: command.attachment_ids ?? [],
-                },
-              }),
+              throw error;
+            const next = {
+              ...command,
+              conversation_id: undefined,
+              create_key: crypto.randomUUID(),
+            };
+            // Persist the new command before sending so retry/reload reuses its key.
+            setPending(next);
+            parentMessage({
+              type: "osc:pending",
+              command: next,
+              session_token: sessionToken,
             });
+            data = await create(next);
+          }
+        } else data = await create(command);
         if (
           !conversation.current ||
           conversation.current.id !== data.conversation.id
@@ -339,6 +411,18 @@ function Widget() {
           setHandlingMode(data.conversation.handling_mode);
           cursor.current = "0";
           setMessages([]);
+          setOlderMessages([]);
+          setHistoryDone(false);
+          setHistoryBusy(false);
+          setHistoryError(false);
+          setRatingState(undefined);
+          setRatingError(false);
+          setRatingBusy(false);
+          setHandoffPending(false);
+          setHandoffFailed(false);
+          setPeerTyping(false);
+          setPeerRead("0");
+          setPeerDelivered("0");
           if (ws.current?.readyState === 1)
             ws.current.send(
               JSON.stringify({
@@ -370,6 +454,19 @@ function Widget() {
     const onMessage = (event: MessageEvent) => {
       if (event.source !== parent || event.origin !== parentOrigin) return;
       const p = event.data;
+      if (
+        p?.type === "osc:engagement-path" &&
+        consentRef.current &&
+        p.session_token === activeToken.current &&
+        typeof p.pathname === "string" &&
+        p.pathname.length <= 2048 &&
+        p.pathname.startsWith("/") &&
+        !/[?#\\]/.test(p.pathname) &&
+        ![...p.pathname].some(
+          (c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127,
+        )
+      )
+        setEngagementPath(p.pathname);
       if (p?.type === "osc:invalidate") clearIdentity();
       if (
         !continuation &&
@@ -483,6 +580,7 @@ function Widget() {
         }
         setValidated(true);
         setSite(config.site);
+        setEngagement(config.engagement);
         setOperatorsAvailable(
           config.availability?.open === true &&
             config.availability?.operators_online === true,
@@ -490,7 +588,7 @@ function Widget() {
         setEmailAvailable(config.capabilities?.email_continuation === true);
         setLanguage(config.site.default_locale === "ru" ? "ru" : "en");
         if (!initialized) {
-          const active = await request("/conversations/active");
+          const active = await request("/conversations/recent");
           if (active.conversation) {
             conversation.current = active.conversation;
             setHandlingMode(active.conversation.handling_mode);
@@ -517,8 +615,12 @@ function Widget() {
           if (!alive || activeToken.current !== token) return;
           const p = JSON.parse(e.data);
           if (p.type === "ready") setConnected(true);
-          if (p.type === "typing.updated") setPeerTyping(p.active === true);
-          if (p.type === "receipt.updated") {
+          const currentConversation =
+            conversation.current &&
+            p.conversation_id === conversation.current.id;
+          if (currentConversation && p.type === "typing.updated")
+            setPeerTyping(p.active === true);
+          if (currentConversation && p.type === "receipt.updated") {
             setPeerRead((old) =>
               BigInt(p.read_public_seq) > BigInt(old) ? p.read_public_seq : old,
             );
@@ -528,7 +630,7 @@ function Widget() {
                 : old,
             );
           }
-          if (p.type === "cursor") void catchUp();
+          if (currentConversation && p.type === "cursor") void catchUp();
         };
         socket.onclose = () => {
           if (!alive) return;
@@ -559,6 +661,7 @@ function Widget() {
         const config = await request("/config");
         if (alive && activeToken.current === token) {
           setSite(config.site);
+          setEngagement(config.engagement);
           setOperatorsAvailable(
             config.availability?.open === true &&
               config.availability?.operators_online === true,
@@ -575,6 +678,84 @@ function Widget() {
       clearInterval(timer);
     };
   }, [token, validated, opened, request]);
+  useEffect(() => {
+    if (!site || invitationSession.current) return;
+    let local: Storage | undefined, session: Storage | undefined;
+    try {
+      local = localStorage;
+    } catch {}
+    try {
+      session = sessionStorage;
+    } catch {}
+    invitationSession.current = new InvitationSession(
+      `osc:engagement:${parentOrigin}:${siteKey}`,
+      local,
+      session,
+    );
+  }, [site]);
+  useEffect(() => {
+    if (!engagementConsent || !token || continuation) return;
+    parentMessage({
+      type: "osc:engagement-context",
+      consent: true,
+      session_token: token,
+    });
+  }, [engagementConsent, token]);
+  const invitationEnabled = engagement?.invitation?.enabled ?? false,
+    invitationPrefix = engagement?.invitation?.path_prefix ?? "/",
+    invitationDelay = engagement?.invitation?.delay_seconds ?? 30,
+    invitationText = engagement?.invitation?.text ?? "";
+  useEffect(() => {
+    if (!invitationEnabled || !engagementConsent || !validated || unavailable)
+      setInvitationVisible(false);
+  }, [invitationEnabled, engagementConsent, validated, unavailable]);
+  useEffect(() => {
+    const rule = {
+      enabled: invitationEnabled,
+      path_prefix: invitationPrefix,
+      delay_seconds: invitationDelay,
+      text: invitationText,
+    };
+    if (
+      !validated ||
+      !engagementConsent ||
+      !engagementPath ||
+      !rule?.enabled ||
+      opened ||
+      continuation
+    )
+      return;
+    const started = Date.now();
+    const timer = setTimeout(() => {
+      if (
+        !openedRef.current &&
+        invitationSession.current?.mayShow(
+          rule,
+          engagementPath,
+          consentRef.current,
+          Date.now() - started,
+          Date.now(),
+        )
+      ) {
+        invitationSession.current.markShown();
+        setInvitationVisible(true);
+      }
+    }, rule.delay_seconds * 1000);
+    return () => clearTimeout(timer);
+  }, [
+    validated,
+    engagementConsent,
+    engagementPath,
+    invitationEnabled,
+    invitationPrefix,
+    invitationDelay,
+    invitationText,
+    opened,
+  ]);
+  useEffect(() => {
+    if (!opened)
+      parentMessage({ type: "osc:invitation", visible: invitationVisible });
+  }, [opened, invitationVisible]);
   useEffect(() => {
     if (!token || !opened) return;
     if (connected) {
@@ -657,47 +838,155 @@ function Widget() {
   );
   async function loadPrevious() {
     if (!conversation.current || !historyMessages.length || historyBusy) return;
-    const owner = activeToken.current;
+    const owner = activeToken.current,
+      target = conversation.current.id;
+    const ownsConversation = () =>
+      owner === activeToken.current && conversation.current?.id === target;
     setHistoryBusy(true);
     setHistoryError(false);
     try {
       const page = await request(
-        `/conversations/${conversation.current.id}/messages?before_message_id=${historyMessages[0].id}&limit=50`,
+        `/conversations/${target}/messages?before_message_id=${historyMessages[0].id}&limit=50`,
       );
-      if (owner !== activeToken.current) return;
+      if (!ownsConversation()) return;
       setOlderMessages((old) => [...page.items, ...old]);
       setHistoryDone(page.next_before_message_id === null);
     } catch {
-      if (owner === activeToken.current) setHistoryError(true);
+      if (ownsConversation()) setHistoryError(true);
     } finally {
-      if (owner === activeToken.current) setHistoryBusy(false);
+      if (ownsConversation()) setHistoryBusy(false);
     }
   }
   function toggle(open: boolean) {
+    openedRef.current = open;
+    if (open) setInvitationVisible(false);
     setOpened(open);
     parentMessage({ type: "osc:open", open });
   }
+  function sendStarter(text: string) {
+    if (!token || !validated || pending || sending || historyMessages.length)
+      return;
+    const command = {
+      client_message_id: crypto.randomUUID(),
+      body: text,
+      create_key: crypto.randomUUID(),
+    };
+    setPending(command);
+    parentMessage({ type: "osc:pending", command, session_token: token });
+    void deliver(command);
+  }
+  async function rate(rating: "good" | "bad") {
+    const target = conversation.current?.id,
+      owner = activeToken.current;
+    if (!target || !ratingState || ratingBusy) return;
+    setRatingBusy(true);
+    setRatingError(false);
+    try {
+      await request(`/conversations/${target}/csat`, {
+        method: "POST",
+        body: JSON.stringify({
+          resolution_no: ratingState.resolution_no,
+          rating,
+        }),
+      });
+      if (activeToken.current === owner && conversation.current?.id === target)
+        await catchUp();
+    } catch {
+      if (
+        activeToken.current === owner &&
+        conversation.current?.id === target
+      ) {
+        setRatingError(true);
+        await catchUp();
+      }
+    } finally {
+      if (activeToken.current === owner && conversation.current?.id === target)
+        setRatingBusy(false);
+    }
+  }
+  async function confirmAI() {
+    const target = conversation.current?.id,
+      owner = activeToken.current;
+    if (!target || !ratingState?.can_confirm_ai_resolution || ratingBusy)
+      return;
+    setRatingBusy(true);
+    setRatingError(false);
+    try {
+      await request(`/conversations/${target}/ai/confirmed`, {
+        method: "POST",
+        body: JSON.stringify({ expected_version: ratingState.version }),
+      });
+      if (activeToken.current === owner && conversation.current?.id === target)
+        await catchUp();
+    } catch {
+      if (
+        activeToken.current === owner &&
+        conversation.current?.id === target
+      ) {
+        setRatingError(true);
+        await catchUp();
+      }
+    } finally {
+      if (activeToken.current === owner && conversation.current?.id === target)
+        setRatingBusy(false);
+    }
+  }
   if (!opened)
     return (
-      <button
-        type="button"
-        className="launcher"
-        aria-label={t.support}
-        onClick={() => toggle(true)}
-      >
-        <svg
-          width="27"
-          height="27"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.7"
-          aria-hidden="true"
+      <>
+        {invitationVisible && (
+          <aside
+            className="invitation"
+            aria-label={
+              language === "ru" ? "Приглашение в чат" : "Chat invitation"
+            }
+          >
+            <p>{engagement?.invitation?.text}</p>
+            <button
+              type="button"
+              onClick={() => {
+                setInvitationVisible(false);
+                toggle(true);
+              }}
+            >
+              {t.support}
+            </button>
+            <button
+              type="button"
+              aria-label={
+                language === "ru"
+                  ? "Скрыть приглашение на 24 часа"
+                  : "Dismiss invitation for 24 hours"
+              }
+              onClick={() => {
+                invitationSession.current?.dismiss(Date.now());
+                setInvitationVisible(false);
+              }}
+            >
+              ×
+            </button>
+          </aside>
+        )}
+        <button
+          type="button"
+          className="launcher"
+          aria-label={t.support}
+          onClick={() => toggle(true)}
         >
-          <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l-3 2V11.5A8.5 8.5 0 0 1 9.5 3h3a8.5 8.5 0 0 1 8.5 8.5Z" />
-          <path d="M7 11h8m-8 4h5" />
-        </svg>
-      </button>
+          <svg
+            width="27"
+            height="27"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            aria-hidden="true"
+          >
+            <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l-3 2V11.5A8.5 8.5 0 0 1 9.5 3h3a8.5 8.5 0 0 1 8.5 8.5Z" />
+            <path d="M7 11h8m-8 4h5" />
+          </svg>
+        </button>
+      </>
     );
   return (
     <section
@@ -757,10 +1046,16 @@ function Widget() {
                     setHandlingMode(result.handling_mode);
                   }
                 } catch {
-                  if (activeToken.current === sessionToken)
+                  if (
+                    activeToken.current === sessionToken &&
+                    conversation.current?.id === target
+                  )
                     setHandoffFailed(true);
                 } finally {
-                  if (activeToken.current === sessionToken)
+                  if (
+                    activeToken.current === sessionToken &&
+                    conversation.current?.id === target
+                  )
                     setHandoffPending(false);
                 }
               }}
@@ -779,6 +1074,40 @@ function Widget() {
             ? (site?.settings?.greeting ?? t.greeting)
             : (site?.settings?.offline_text ?? t.greeting)}
         </div>
+        {!continuation && !!engagement?.invitation?.enabled && (
+          <label className="engagement-consent">
+            <input
+              type="checkbox"
+              checked={engagementConsent}
+              onChange={(event) => {
+                const consent = event.currentTarget.checked;
+                consentRef.current = consent;
+                setEngagementConsent(consent);
+                if (!consent) {
+                  setEngagementPath(undefined);
+                  setInvitationVisible(false);
+                }
+              }}
+            />
+            {language === "ru"
+              ? "Разрешить приглашение в чат по пути этой страницы"
+              : "Allow a chat invitation based on this page path"}
+          </label>
+        )}
+        {!historyMessages.length &&
+          !pending &&
+          engagement?.starters.map((starter, index) => (
+            <div className="starter" key={index}>
+              <p>{starter.text}</p>
+              <button
+                type="button"
+                disabled={!validated || sending}
+                onClick={() => sendStarter(starter.text)}
+              >
+                {starter.label}
+              </button>
+            </div>
+          ))}
         {unavailable && (
           <div className="error" role="alert">
             {t.unavailable}
@@ -896,6 +1225,63 @@ function Widget() {
               </p>
             )}
           </form>
+        )}
+        {ratingState?.can_confirm_ai_resolution && (
+          <button
+            type="button"
+            disabled={ratingBusy}
+            onClick={() => void confirmAI()}
+          >
+            {language === "ru" ? "Помогло" : "Helped"}
+          </button>
+        )}
+        {ratingState?.status === "resolved" &&
+          ratingState.resolution_no > 0 && (
+            <section
+              className="csat"
+              aria-label={
+                language === "ru" ? "Оценка обслуживания" : "Service rating"
+              }
+            >
+              <p>
+                {language === "ru" ? "Как вам помощь?" : "How was the help?"}
+              </p>
+              {ratingState.rating ? (
+                <p role="status">
+                  {ratingState.rating === "good"
+                    ? language === "ru"
+                      ? "Хорошо"
+                      : "Good"
+                    : language === "ru"
+                      ? "Плохо"
+                      : "Bad"}
+                </p>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={ratingBusy}
+                    onClick={() => void rate("good")}
+                  >
+                    {language === "ru" ? "Хорошо" : "Good"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={ratingBusy}
+                    onClick={() => void rate("bad")}
+                  >
+                    {language === "ru" ? "Плохо" : "Bad"}
+                  </button>
+                </>
+              )}
+            </section>
+          )}
+        {ratingError && (
+          <p role="alert">
+            {language === "ru"
+              ? "Не удалось сохранить оценку. Повторите запрос."
+              : "Could not save feedback. Please try again."}
+          </p>
         )}
         <div ref={bottom} />
         {peerTyping && (

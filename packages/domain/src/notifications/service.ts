@@ -62,13 +62,26 @@ const SAFE_CODES: NotificationErrorCode[] = [
   "INVALID_DESTINATION",
   "TRANSPORT_FAILURE",
 ];
-const canonicalSql = `SELECT c.id,c.site_id,c.visitor_id,c.assignee_id,c.handling_mode,c.status,ce.type,ce.public_seq,ce.payload->>'originating_membership_id' AS origin,m.sender_kind,m.visibility
+const canonicalSql = `SELECT c.id,c.site_id,c.visitor_id,c.assignee_id,c.handling_mode,c.status,ce.type,ce.public_seq,ce.created_at,ce.payload->>'originating_membership_id' AS origin,m.sender_kind,m.visibility,x.state AS sla_state,x.breached_at,x.escalated_at
  FROM conversation_events ce JOIN conversations c ON c.id=ce.conversation_id AND c.site_id=ce.site_id
  JOIN sites s ON s.id=c.site_id AND s.state='active' JOIN visitors v ON v.id=c.visitor_id AND v.site_id=c.site_id AND v.deleted_at IS NULL AND v.blocked_at IS NULL
  JOIN workspaces w ON w.id=c.workspace_id AND w.lifecycle='active'
  LEFT JOIN messages m ON m.conversation_id=c.id AND m.seq=ce.seq
+ LEFT JOIN service_cycles x ON x.conversation_id=c.id AND x.id::text=ce.payload->>'cycle_id' AND x.cycle_no::text=ce.payload->>'cycle_no'
  WHERE ce.id=$1 AND c.id=$2 AND c.status IN('open','pending')`;
 function validEvent(row: any, type: string) {
+  if (type === "sla.breached" || type === "sla.escalated") {
+    const occurred =
+      type === "sla.breached" ? row?.breached_at : row?.escalated_at;
+    return (
+      !!row &&
+      row.type === type &&
+      row.public_seq === null &&
+      row.sla_state === "pending" &&
+      !!occurred &&
+      new Date(occurred).getTime() === new Date(row.created_at).getTime()
+    );
+  }
   return (
     row &&
     row.type === type &&
@@ -113,7 +126,7 @@ export class NotificationService {
     const members = (
       await tx.query(
         `SELECT m.id,p.email_enabled,p.push_enabled FROM memberships m JOIN notification_preferences p ON p.membership_id=m.id
-   WHERE m.state='active'AND $1=ANY(p.event_types)AND m.id IS DISTINCT FROM $2::uuid AND(m.id=$3::uuid OR($3::uuid IS NULL AND $4='human_queue'))`,
+   WHERE m.state='active'AND $1=ANY(p.event_types)AND m.id IS DISTINCT FROM $2::uuid AND(CASE WHEN $1 IN('sla.breached','sla.escalated') THEN m.role IN('owner','admin') ELSE(m.id=$3::uuid OR($3::uuid IS NULL AND $4='human_queue')) END)`,
         [
           actual.event_type,
           row.origin ?? null,
@@ -154,15 +167,16 @@ export class NotificationService {
       !validEvent(row, job.event_type) ||
       row.site_id !== job.site_id ||
       row.origin === job.membership_id ||
-      !(
-        row.assignee_id === job.membership_id ||
-        (row.assignee_id === null && row.handling_mode === "human_queue")
-      )
+      (!job.event_type.startsWith("sla.") &&
+        !(
+          row.assignee_id === job.membership_id ||
+          (row.assignee_id === null && row.handling_mode === "human_queue")
+        ))
     )
       return null;
     const m = (
       await tx.query(
-        `SELECT m.available,m.last_seen_at,p.version,p.event_types,p.email_enabled,p.push_enabled,p.quiet_hours,
+        `SELECT m.role,m.available,m.last_seen_at,p.version,p.event_types,p.email_enabled,p.push_enabled,p.quiet_hours,
    m.available AND m.last_seen_at>clock_timestamp()-interval'60 seconds'AS online FROM memberships m JOIN notification_preferences p ON p.membership_id=m.id WHERE m.id=$1 AND m.state='active'`,
         [job.membership_id],
       )
@@ -171,6 +185,8 @@ export class NotificationService {
       !m?.[`${job.channel}_enabled`] ||
       !this.port.capabilities[job.channel as "email" | "push"] ||
       !m.event_types.includes(job.event_type) ||
+      (job.event_type.startsWith("sla.") &&
+        !["owner", "admin"].includes(m.role)) ||
       (job.event_type === "message.created" && m.online)
     )
       return null;

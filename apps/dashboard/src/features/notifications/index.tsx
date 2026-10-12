@@ -23,6 +23,8 @@ const en = {
   message: "Visitor message",
   handoff: "Transfer to an operator",
   assigned: "Conversation assigned",
+  slaBreach: "SLA breached (administrators)",
+  slaEscalation: "SLA escalation (administrators)",
   available: "Available",
   unavailableOperator: "Unavailable",
   availability: "Operator availability",
@@ -80,6 +82,8 @@ const ru: Record<keyof typeof en, string> = {
   message: "Сообщение посетителя",
   handoff: "Передача оператору",
   assigned: "Назначение диалога",
+  slaBreach: "Нарушение SLA (администраторы)",
+  slaEscalation: "Эскалация SLA (администраторы)",
   available: "Доступен",
   unavailableOperator: "Недоступен",
   availability: "Доступность оператора",
@@ -329,6 +333,12 @@ export function NotificationsPage({ workspace: w }: { workspace: Workspace }) {
               ["message.created", words.message],
               ["conversation.handoff", words.handoff],
               ["conversation.assigned", words.assigned],
+              ...(w.role !== "agent"
+                ? [
+                    ["sla.breached", words.slaBreach],
+                    ["sla.escalated", words.slaEscalation],
+                  ]
+                : []),
             ].map(([event, label]) => (
               <label className="checkbox-row" key={event}>
                 <input

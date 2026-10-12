@@ -22,6 +22,9 @@ button {
   touch-action: manipulation;
 }
 .launcher {
+  position: absolute;
+  bottom: 0;
+  right: 0;
   border: 0;
   border-radius: 50%;
   background: #28694f;
@@ -304,4 +307,45 @@ button {
   font-size: 10px;
   color: #7f9579;
   margin: 0;
+}
+.invitation {
+  position: absolute;
+  bottom: 76px;
+  left: 4px;
+  right: 4px;
+  max-height: calc(100dvh - 80px);
+  overflow-y: auto;
+  padding: 12px;
+  border-radius: 12px;
+  background: white;
+  box-shadow: 0 3px 18px #0002;
+}
+.invitation p {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+.invitation button {
+  margin-right: 8px;
+}
+.engagement-consent {
+  display: flex;
+  gap: 8px;
+  align-items: start;
+  margin: 12px 0;
+  font-size: 12px;
+}
+.starter,
+.csat {
+  padding: 10px;
+  border: 1px solid #ddd;
+  border-radius: 10px;
+  margin: 8px 0;
+}
+.starter p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0 0 8px;
+}
+.csat button {
+  margin-right: 8px;
 }

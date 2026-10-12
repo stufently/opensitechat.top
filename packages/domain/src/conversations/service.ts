@@ -17,6 +17,8 @@ import {
   cancelQueuedAutopilot,
   handoffAutopilot,
 } from "../ai/autopilot.js";
+import { openServiceCycle, closeServiceCycle } from "../reporting/sla.js";
+import { scheduleAssignment } from "./assignment.js";
 import { attachReadyImages } from "./attachments.js";
 
 export type MessageInput = {
@@ -82,6 +84,14 @@ export class ConversationsService {
   ) {
     if (actor.kind === "member") return memberTx(this.pool, actor, fn, lock);
     return withTenant(this.pool, actor.workspaceId, async (tx) => {
+      if (lock) {
+        await tx.query("SELECT id FROM workspaces WHERE id=$1 FOR UPDATE", [
+          actor.workspaceId,
+        ]);
+        await tx.query("SELECT id FROM sites WHERE id=$1 FOR UPDATE", [
+          actor.siteId,
+        ]);
+      }
       const visitor = await assertVisitor(tx, actor, lock);
       if (visitor.blocked_at) throw new DomainError(403, "VISITOR_BLOCKED");
       return fn(tx, actor);
@@ -94,6 +104,21 @@ export class ConversationsService {
     id: string,
     lock = false,
   ) {
+    if (lock) {
+      const ref = (
+        await tx.query(
+          "SELECT site_id,visitor_id FROM conversations WHERE id=$1",
+          [id],
+        )
+      ).rows[0];
+      if (!ref) throw new DomainError(404, "NOT_FOUND");
+      await tx.query("SELECT id FROM sites WHERE id=$1 FOR UPDATE", [
+        ref.site_id,
+      ]);
+      await tx.query("SELECT id FROM visitors WHERE id=$1 FOR UPDATE", [
+        ref.visitor_id,
+      ]);
+    }
     const row = (
       await tx.query(
         `SELECT * FROM conversations WHERE id=$1 ${lock ? "FOR UPDATE" : ""}`,
@@ -107,11 +132,13 @@ export class ConversationsService {
     )
       throw new DomainError(404, "NOT_FOUND");
     const visitor = (
-      await tx.query("SELECT deleted_at FROM visitors WHERE id=$1", [
-        row.visitor_id,
-      ])
+      await tx.query(
+        "SELECT v.deleted_at,s.state FROM visitors v JOIN sites s ON s.id=v.site_id WHERE v.id=$1",
+        [row.visitor_id],
+      )
     ).rows[0];
-    if (!visitor || visitor.deleted_at) throw new DomainError(404, "NOT_FOUND");
+    if (!visitor || visitor.deleted_at || visitor.state !== "active")
+      throw new DomainError(404, "NOT_FOUND");
     return row;
   }
 
@@ -209,14 +236,39 @@ export class ConversationsService {
       if (drift && input.ai_source_changed_ack !== true)
         throw new DomainError(409, "AI_SOURCE_CHANGED");
     }
-    if (
-      actor.kind === "member" &&
-      input.visibility !== "private" &&
-      row.handling_mode === "ai_active"
-    ) {
+    if (actor.kind === "visitor" && row.status === "pending")
       row = (
         await tx.query(
-          "UPDATE conversations SET handling_mode='human_active',assignee_id=$2,handling_version=handling_version+1 WHERE id=$1 RETURNING *",
+          "UPDATE conversations SET status='open' WHERE id=$1 RETURNING *",
+          [row.id],
+        )
+      ).rows[0];
+    if (actor.kind === "member" && input.visibility !== "private") {
+      if (!row.assignee_id) {
+        const target = (
+          await tx.query(
+            "SELECT capacity FROM memberships WHERE id=$1 AND state='active' FOR UPDATE",
+            [actor.membershipId],
+          )
+        ).rows[0];
+        const load = Number(
+          (
+            await tx.query(
+              "SELECT count(*) FROM conversations WHERE assignee_id=$1 AND id<>$2 AND status IN('open','pending')",
+              [actor.membershipId, row.id],
+            )
+          ).rows[0].count,
+        );
+        if (!target || load >= target.capacity)
+          throw new DomainError(409, "AGENT_CAPACITY");
+        await tx.query(
+          "UPDATE memberships SET last_assigned_at=clock_timestamp() WHERE id=$1",
+          [actor.membershipId],
+        );
+      }
+      row = (
+        await tx.query(
+          "UPDATE conversations SET status='open',handling_mode='human_active',assignee_id=COALESCE(assignee_id,$2),handling_version=handling_version+CASE WHEN handling_mode<>'human_active' THEN 1 ELSE 0 END WHERE id=$1 RETURNING *",
           [row.id, actor.membershipId],
         )
       ).rows[0];
@@ -284,6 +336,14 @@ export class ConversationsService {
         message.seq,
         Number(message.seq) === 1,
       );
+    if (visibility === "public") {
+      if (actor.kind === "visitor") await openServiceCycle(tx, updated);
+      else await closeServiceCycle(tx, updated, true);
+    }
+    await scheduleAssignment(tx, updated);
+    updated = (
+      await tx.query("SELECT * FROM conversations WHERE id=$1", [updated.id])
+    ).rows[0];
     return { message, conversation: updated, event: result.event };
   }
 
@@ -366,10 +426,6 @@ export class ConversationsService {
     return this.transaction(
       actor,
       async (tx, current) => {
-        const initial = await this.conversation(tx, current, id);
-        await tx.query("SELECT id FROM visitors WHERE id=$1 FOR UPDATE", [
-          initial.visitor_id,
-        ]);
         let row = await this.conversation(tx, current, id, true);
         const duplicate = (
           await tx.query(
@@ -405,6 +461,25 @@ export class ConversationsService {
             )
           ).rows[0];
           if (active) throw new DomainError(409, "ACTIVE_CONVERSATION_EXISTS");
+          if (current.kind === "member" && row.assignee_id) {
+            const retained = (
+              await tx.query(
+                "SELECT capacity FROM memberships WHERE id=$1 AND state='active' FOR UPDATE",
+                [row.assignee_id],
+              )
+            ).rows[0];
+            if (!retained) throw new DomainError(404, "NOT_FOUND");
+            const load = Number(
+              (
+                await tx.query(
+                  "SELECT count(*) FROM conversations WHERE assignee_id=$1 AND id<>$2 AND status IN('open','pending')",
+                  [row.assignee_id, id],
+                )
+              ).rows[0].count,
+            );
+            if (load >= retained.capacity)
+              throw new DomainError(409, "AGENT_CAPACITY");
+          }
           row = (
             await tx.query(
               "UPDATE conversations SET status='open',resolved_at=NULL,handling_mode=CASE WHEN $2 THEN 'human_queue' WHEN assignee_id IS NULL THEN 'human_queue'ELSE 'human_active'END,assignee_id=CASE WHEN $2 THEN NULL ELSE assignee_id END,handling_version=handling_version+1 WHERE id=$1 RETURNING *",
@@ -748,6 +823,8 @@ export class ConversationsService {
           throw new DomainError(403, "FORBIDDEN");
         const row = await this.conversation(tx, current, id, true);
         this.version(row, expected);
+        if (!["open", "pending"].includes(row.status))
+          throw new DomainError(409, "CONVERSATION_CLOSED");
         if (targetId) {
           const target = (
             await tx.query(
@@ -773,7 +850,14 @@ export class ConversationsService {
             [id, targetId, targetId ? "human_active" : "human_queue"],
           )
         ).rows[0];
+        if (targetId)
+          await tx.query(
+            "UPDATE memberships SET last_assigned_at=clock_timestamp() WHERE id=$1",
+            [targetId],
+          );
         await cancelQueuedAutopilot(tx, id);
+        await openServiceCycle(tx, updated);
+        await scheduleAssignment(tx, updated);
         return (
           await this.event(
             tx,
@@ -820,15 +904,29 @@ export class ConversationsService {
           )
         ).rows[0];
         await cancelQueuedAutopilot(tx, id);
-        return (
-          await this.event(
-            tx,
-            updated,
-            "conversation.status_changed",
-            { status, resolution_no: updated.resolution_no },
-            true,
-          )
-        ).conversation;
+        const result = await this.event(
+          tx,
+          updated,
+          "conversation.status_changed",
+          { status, resolution_no: updated.resolution_no },
+          true,
+        );
+        if (["resolved", "spam"].includes(status))
+          await closeServiceCycle(tx, result.conversation, false);
+        else if (["resolved", "spam"].includes(row.status)) {
+          const reopened = (
+            await tx.query(
+              "UPDATE conversations SET handling_mode='human_queue',assignee_id=NULL WHERE id=$1 RETURNING *",
+              [id],
+            )
+          ).rows[0];
+          await openServiceCycle(tx, reopened, undefined, true);
+        }
+        const final = (
+          await tx.query("SELECT * FROM conversations WHERE id=$1", [id])
+        ).rows[0];
+        await scheduleAssignment(tx, final);
+        return final;
       },
       true,
     );

@@ -32,6 +32,8 @@ import {
   PanelRight,
 } from "lucide-react";
 import { KnowledgePage, Copilot } from "./knowledge.js";
+import { ReportsPage } from "./features/reports/index.js";
+import { EngagementEditor } from "./features/sites/engagement.js";
 import { SetupStatus, type SetupStatusValue } from "./features/setup/status.js";
 import { TemplatesPage, TemplatePreview } from "./features/templates/index.js";
 import { ContactEditor } from "./features/contacts/panel.js";
@@ -314,6 +316,12 @@ function Shell({ user }: { user: { name: string; email: string } }) {
           ))}
         </select>
         <nav>
+          {w.role !== "agent" && (
+            <NavLink to="/reports">
+              <Globe size={19} />
+              {i18n.language.startsWith("ru") ? "Отчёты" : "Reports"}
+            </NavLink>
+          )}
           <NavLink to="/inbox">
             <Inbox size={19} />
             {t("inbox")}
@@ -372,6 +380,16 @@ function Shell({ user }: { user: { name: string; email: string } }) {
       </aside>
       <main className="main">
         <Routes>
+          <Route
+            path="/reports"
+            element={
+              w.role === "agent" ? (
+                <Navigate to="/inbox" replace />
+              ) : (
+                <ReportsPage key={w.id} workspace={w} />
+              )
+            }
+          />
           <Route
             path="/notifications"
             element={<NotificationsPage key={w.id} workspace={w} />}
@@ -1289,6 +1307,9 @@ function Sites({ workspace: w }: { workspace: Workspace }) {
               {copied === site.id ? <Check size={14} /> : <Copy size={14} />}{" "}
               {t(copied === site.id ? "copied" : "copy")}
             </button>
+            {w.role !== "agent" && (
+              <EngagementEditor workspaceId={w.id} siteId={site.id} />
+            )}
           </article>
         );
       })}

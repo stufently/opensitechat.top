@@ -1,3 +1,5 @@
+import { openServiceCycle } from "../reporting/sla.js";
+import { scheduleAssignment } from "../conversations/assignment.js";
 import { randomUUID } from "node:crypto";
 import { runtimeConfig } from "./activation.js";
 import type { TenantTx } from "../../../db/src/tenant-transaction.js";
@@ -79,6 +81,14 @@ export async function handoffAutopilot(
     )
   ).rows[0];
   await cancelQueuedAutopilot(tx, conversationId);
+  const latest = (
+    await tx.query(
+      "SELECT sender_kind FROM messages WHERE conversation_id=$1 AND visibility='public' ORDER BY seq DESC LIMIT 1",
+      [conversationId],
+    )
+  ).rows[0];
+  if (latest?.sender_kind === "visitor") await openServiceCycle(tx, updated);
+  await scheduleAssignment(tx, updated);
   return lifecycleEvent(tx, updated, "conversation.handoff", { reason });
 }
 // Called in the visitor-message transaction: only metadata, no provider or budget calls.

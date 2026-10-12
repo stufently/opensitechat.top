@@ -13,6 +13,7 @@ import { registerInboxTools } from "./routes/inbox.js";
 import type { AIProvider } from "../../../packages/domain/src/ports/ai-provider.js";
 import { registerAI } from "./routes/ai.js";
 import { registerKnowledge } from "./routes/knowledge.js";
+import { registerReporting } from "./routes/reporting.js";
 import { registerVisitorIdentity } from "./routes/visitor-identity.js";
 import type { VisitorMailAdapter } from "../../../packages/domain/src/identity/email-links.js";
 import cors from "@fastify/cors";
@@ -178,6 +179,7 @@ export async function buildApp(
   const ai = new AIService(pool, providers, config.mode);
   await registerAI(app, auth, authPool, pool, ai, config.masterKey);
   await registerKnowledge(app, auth, authPool, pool);
+  await registerReporting(app, config, auth, authPool, pool);
   const jobs = new Pool({ connectionString: config.jobUrl, max: 2 });
   let ticking = false;
   const aiTimer = setInterval(async () => {

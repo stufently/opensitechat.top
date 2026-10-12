@@ -1,0 +1,208 @@
+{
+  "base_commit": "57ddb81181f4c44556bc0120743658a0f56863af",
+  "scope": "Task12 code/test sources; physical deliveries and real AI model quality remain separate acceptance",
+  "inventory_hash_method": "SHA256 of UTF8 JSON(files), sorted keys, separators comma/colon, without whitespace",
+  "files": [
+    {
+      "path": "apps/api/src/app.ts",
+      "sha256": "b09818c46176b3fca09df142e7b14eb161f78a29b2557734d249b45f3b04287e",
+      "bytes": 8512
+    },
+    {
+      "path": "apps/api/src/routes/conversations.ts",
+      "sha256": "c419e973e05fc6040bc07b3f32ef65f00f4a77c3a1ab96bdb56515625f5fc518",
+      "bytes": 14057
+    },
+    {
+      "path": "apps/api/src/routes/notifications.ts",
+      "sha256": "8f6c2d7c0010246f6fe122b19af255f7ffcbd394289c4b82de4db584e6e2043c",
+      "bytes": 7300
+    },
+    {
+      "path": "apps/api/src/routes/reporting.ts",
+      "sha256": "54f7bc7cbbc2f0a83baaf957821482132153995874f116c253b855f1b5639aa1",
+      "bytes": 6218
+    },
+    {
+      "path": "apps/dashboard/src/features/notifications/index.tsx",
+      "sha256": "9bbed7d84c134310a9e5cff99e8f8ca41d7d3539e3aa625d0ffa096d3fe3fab5",
+      "bytes": 29637
+    },
+    {
+      "path": "apps/dashboard/src/features/reports/index.tsx",
+      "sha256": "c02d84c38330752f86e0906f84054a52e354c59c897b918fe4d60bb2601ccf3a",
+      "bytes": 8796
+    },
+    {
+      "path": "apps/dashboard/src/features/sites/engagement.tsx",
+      "sha256": "7acd441b225d0c984aefbf3643dccee8cbf82544466061e33ad50f5fb79b5f27",
+      "bytes": 7532
+    },
+    {
+      "path": "apps/dashboard/src/main.tsx",
+      "sha256": "39b0fedac2f7f2ab807fe455455544214c71917cdff7ea8433ee7125001ae463",
+      "bytes": 42693
+    },
+    {
+      "path": "apps/dashboard/src/style.css",
+      "sha256": "f1f76ba59ab1c73b43a48b3dfe2c4c4c786d1c5832e38e08343d02ed8779f717",
+      "bytes": 20697
+    },
+    {
+      "path": "apps/widget/src/frame/engagement.ts",
+      "sha256": "dd536cc5741b087cf68223847cd462bb3ee2c30f82a85df0fd416a9a07270e6c",
+      "bytes": 1333
+    },
+    {
+      "path": "apps/widget/src/frame/main.tsx",
+      "sha256": "90df62b5932fe352fd738fb9dfdafe65e20aa3b4470db8856ada7947c32b15f0",
+      "bytes": 48654
+    },
+    {
+      "path": "apps/widget/src/frame/style.css",
+      "sha256": "7b4fbfc16386811392c75643225928d32e9327cac191d74cd876fbdcb3c4e13e",
+      "bytes": 5936
+    },
+    {
+      "path": "apps/widget/src/loader/index.ts",
+      "sha256": "19b6751b04a64fb6f61ce8dda27366621ed448213c30cd389f2a92bbd784977f",
+      "bytes": 7429
+    },
+    {
+      "path": "apps/worker/src/handlers/service-cycles.ts",
+      "sha256": "d83fc5140772b8eb8d997e01ded01324da1e5a7a968966728b4b9a6751e5c28d",
+      "bytes": 2486
+    },
+    {
+      "path": "apps/worker/src/main.ts",
+      "sha256": "ec1a624ee1ba9680d189da60f3577e12dbabc804dc02969ce3d153c5dab3c0bb",
+      "bytes": 5678
+    },
+    {
+      "path": "packages/db/migrations/0034-service-metrics.sql",
+      "sha256": "4a3b31d60cdb496874ba2e0b89a3c99fa93769fb25cbe9e69b28934b59eff6a3",
+      "bytes": 3828
+    },
+    {
+      "path": "packages/db/migrations/0035-site-engagement.sql",
+      "sha256": "01db7f2afe17b65e4265c6b42e025ecf7ba9c8b286265052d0e5b915b6953f2a",
+      "bytes": 800
+    },
+    {
+      "path": "packages/db/migrations/0036-sla-notifications.sql",
+      "sha256": "776f6cfcaea9fc15b62281329864da91a5a4ad93d85795b3e2df88ac540a0890",
+      "bytes": 534
+    },
+    {
+      "path": "packages/db/src/tenant-transaction.ts",
+      "sha256": "05d5245f173ef188203e04e9970d7f242e98d3423b6d7b045117ec825243a50c",
+      "bytes": 1218
+    },
+    {
+      "path": "packages/domain/src/ai/autopilot.ts",
+      "sha256": "772781744601c91df71c087555070d04c7e10326163a414be7132a67c16204ee",
+      "bytes": 8256
+    },
+    {
+      "path": "packages/domain/src/conversations/assignment.ts",
+      "sha256": "f8f441c1febc9963cd00b0608d8b3adda2512625ccf028e93f7f669adce62ebd",
+      "bytes": 5107
+    },
+    {
+      "path": "packages/domain/src/conversations/service.ts",
+      "sha256": "07fe48f1c2f25337bd848e118872d6b7ac113ad37b86712f36ea02eb3a913831",
+      "bytes": 33382
+    },
+    {
+      "path": "packages/domain/src/conversations/widget-history.ts",
+      "sha256": "98d81f9cf5c3d9bffb98598474003a96a12f222fb57937ca929b206a6159c570",
+      "bytes": 1040
+    },
+    {
+      "path": "packages/domain/src/notifications/preferences.ts",
+      "sha256": "29d832a8d4b7bf969108c2793efb31a6e83f9ac85afcc4bb331f303ddd8d0583",
+      "bytes": 13086
+    },
+    {
+      "path": "packages/domain/src/notifications/service.ts",
+      "sha256": "bcf206039b214b85420dfa05ac9cbd251a68bc7b8720db070bdae838bb42e449",
+      "bytes": 21825
+    },
+    {
+      "path": "packages/domain/src/ports/notifications.ts",
+      "sha256": "b115840233cdabbd5a8d85e0104adb678811784659c9eaae4dd3c99c83d03d4d",
+      "bytes": 1165
+    },
+    {
+      "path": "packages/domain/src/reporting/csat.ts",
+      "sha256": "ce678bf5f058ed4fe04848b31b69763a21a0e772e3d74b18c021ecadc80b84ed",
+      "bytes": 5851
+    },
+    {
+      "path": "packages/domain/src/reporting/metrics.ts",
+      "sha256": "ad4390a9b42b48c1ef167fab102e9076220699004fe8aca7d080cfc002954985",
+      "bytes": 8352
+    },
+    {
+      "path": "packages/domain/src/reporting/sla.ts",
+      "sha256": "e85e6c3cee2010b78b9a2bf1fe5a54b9cbb28fc838120b28e4421ad2c7ba4c41",
+      "bytes": 8776
+    },
+    {
+      "path": "packages/domain/src/sites/engagement.ts",
+      "sha256": "eee148ddf0aa2410a8b37ff5d49d525acd1a1e9e70a5c379914ee26b977192b5",
+      "bytes": 4605
+    },
+    {
+      "path": "packages/domain/src/workspaces/service.ts",
+      "sha256": "61eb41044b4173600ec867247f3b92991ceb99bfcaec1f8f3d210471dc9df742",
+      "bytes": 7441
+    },
+    {
+      "path": "tests/e2e/reporting-engagement.spec.ts",
+      "sha256": "9cde0683d3e2ddcb033767d6c97c6b4667c3e38a4b42fed35dca03c0cb54a5dc",
+      "bytes": 29722
+    },
+    {
+      "path": "tests/e2e/server.ts",
+      "sha256": "a54694390f71ba78ddb0441edf0c30cadc85cf9623f7c0c05902e3d6020ed6cf",
+      "bytes": 7680
+    },
+    {
+      "path": "tests/engagement.test.ts",
+      "sha256": "f4e2361f9c92f80412a2172132fed3cbed02aebacd1b55151955d48054a07ed0",
+      "bytes": 3870
+    },
+    {
+      "path": "tests/integration/reporting-api.test.ts",
+      "sha256": "388025c895842c1787a3d7384dd8818cd5edeb5b4d84f18fd68cecad8a342343",
+      "bytes": 9054
+    },
+    {
+      "path": "tests/integration/reporting-metrics.test.ts",
+      "sha256": "99cff00e3d2f40d4bac265f6b2e01707663aee44d1e8a0045ba4adb57cbf8099",
+      "bytes": 846
+    },
+    {
+      "path": "tests/integration/reporting.test.ts",
+      "sha256": "b379bbe03ac8adbaadaa4971420e312525b083e7837d68b2a7a3bb6e584d247c",
+      "bytes": 50442
+    },
+    {
+      "path": "tests/integration/sla-notifications.test.ts",
+      "sha256": "5e991f60cb6b072ed6ca3299a7cf2674eb632adefef6dadf7cabbd93e2a56719",
+      "bytes": 4500
+    },
+    {
+      "path": "tests/integration/widget-history.test.ts",
+      "sha256": "7ce7de84a1c15fb0ffbafdef5b6982ba78f083e88b801b5dd0b4af1fc00a87a9",
+      "bytes": 3132
+    },
+    {
+      "path": "tests/service-worker.test.ts",
+      "sha256": "0255f77eef7c0646563f4424ec895709cd71fc3778b67760801e0c83018f6735",
+      "bytes": 2838
+    }
+  ],
+  "source_inventory_sha256": "d891148ca032bf0ade51e690fbe250e0043304cb97795f14bd877080af8c365e"
+}
