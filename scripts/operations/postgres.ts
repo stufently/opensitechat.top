@@ -314,11 +314,12 @@ export class PostgresOperations {
     );
     if (exposedExecutionMetadata.rowCount)
       throw new OperationError("VERIFICATION_FAILED");
+    // The setup owner ID is provenance; current authority may have transferred.
     if (
       installed &&
       !(
         await this.pool.query(
-          "SELECT 1 FROM installation i JOIN memberships m ON m.workspace_id=i.workspace_id AND m.user_id=i.owner_id AND m.role='owner' AND m.state='active' JOIN account a ON a.\"userId\"=i.owner_id AND a.\"providerId\"='credential' WHERE i.id=1 AND a.password IS NOT NULL",
+          "SELECT 1 FROM installation i JOIN memberships m ON m.workspace_id=i.workspace_id AND m.role='owner' AND m.state='active' JOIN account a ON a.\"userId\"=m.user_id AND a.\"providerId\"='credential' WHERE i.id=1 AND i.owner_id IS NOT NULL AND a.password IS NOT NULL",
         )
       ).rowCount
     )

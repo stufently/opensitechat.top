@@ -221,6 +221,28 @@ async function catchUpOnce(state) {
 }
 async function openSocket(state) {
   if (stopping) return;
+  let ticket;
+  if (!state.staff) {
+    try {
+      ticket = (
+        await fetchJSON(bases[state.replica], "/api/v1/widget/ws-ticket", {
+          method: "POST",
+          headers: {
+            origin: fixture.origin,
+            authorization: `Bearer ${state.visitor.token}`,
+          },
+          body: {},
+        })
+      ).ticket;
+    } catch (error) {
+      if (!stopping) {
+        state.fallback.start();
+        setTimeout(() => openSocket(state).catch(() => {}), 2500);
+      }
+      throw error;
+    }
+  }
+  if (stopping) return;
   const ws = new WebSocket(
     `${bases[state.replica].replace("http:", "ws:")}/api/v1/realtime`,
     {
@@ -274,7 +296,7 @@ async function openSocket(state) {
     JSON.stringify({
       type: "authenticate",
       conversation_id: v.conversationId,
-      ...(state.staff ? { workspace_id: v.workspaceId } : { token: v.token }),
+      ...(state.staff ? { workspace_id: v.workspaceId } : { ticket }),
     }),
   );
 }

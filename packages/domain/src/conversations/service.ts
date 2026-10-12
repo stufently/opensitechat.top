@@ -56,6 +56,7 @@ const internalKeys = new Set([
   "workspace_id",
   "visitor_id",
   "assignee_id",
+  "assignee_membership_id",
   "sender_id",
   "handling_version",
   "last_ai_answered_trigger_seq",
@@ -865,6 +866,7 @@ export class ConversationsService {
             "conversation.assigned",
             {
               assigned: targetId !== null,
+              assignee_membership_id: targetId,
               originating_membership_id: current.membershipId,
             },
             true,

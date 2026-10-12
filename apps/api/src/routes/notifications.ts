@@ -65,7 +65,11 @@ export async function registerNotifications(
         body: object({
           expected_version: Type.Integer({ minimum: 1 }),
           channels: Type.Optional(
-            object({ email: Type.Boolean(), push: Type.Boolean() }),
+            object({
+              email: Type.Boolean(),
+              push: Type.Boolean(),
+              telegram: Type.Optional(Type.Boolean()),
+            }),
           ),
           event_types: Type.Optional(
             Type.Array(

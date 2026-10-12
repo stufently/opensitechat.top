@@ -3,8 +3,16 @@ import { twoFactor as twoFactorPlugin } from "better-auth/plugins";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { fromNodeHeaders } from "better-auth/node";
+import { applySetCookies } from "better-auth/cookies";
+import {
+  accountSecurity,
+  captureAuthAdapter,
+  recordFactorProof,
+  withFactorOperation,
+} from "./account-security.js";
+import { tokenActor } from "./api-tokens.js";
 import { randomUUID, createHash, timingSafeEqual } from "node:crypto";
-import type { Pool } from "pg";
+import { Pool } from "pg";
 import { sendSMTP } from "../../../../packages/adapters/src/mail/transport.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { AppConfig } from "../../../../packages/contracts/src/config.js";
@@ -27,10 +35,13 @@ export function createAuth(pool: Pool, c: AppConfig) {
     baseURL: c.publicUrl,
     secret: c.authSecret,
     trustedOrigins: [c.publicUrl],
-    database: drizzleAdapter(drizzle(pool, { schema }), {
-      provider: "pg",
-      schema,
-    }),
+    database: captureAuthAdapter(
+      pool,
+      drizzleAdapter(drizzle(pool, { schema }), {
+        provider: "pg",
+        schema,
+      }),
+    ),
     advanced: {
       database: { generateId: () => randomUUID() },
       useSecureCookies: new URL(c.publicUrl).protocol === "https:",
@@ -57,8 +68,11 @@ export async function getMember(
   request: FastifyRequest,
   workspaceId: string,
 ): Promise<Member> {
+  if (request.headers.authorization !== undefined)
+    return tokenActor(request, workspaceId);
   const session = await auth.api.getSession({
     headers: fromNodeHeaders(request.headers),
+    query: { disableCookieCache: true, disableRefresh: true },
   });
   if (!session) throw new DomainError(401, "AUTH_REQUIRED");
   const row = (
@@ -68,6 +82,14 @@ export async function getMember(
     )
   ).rows[0];
   if (!row) throw new DomainError(404, "NOT_FOUND");
+  if (row.mode === "saas" && (row.role === "owner" || row.role === "admin")) {
+    const security = await accountSecurity(
+      pool,
+      session.session.id,
+      session.user.id,
+    );
+    if (!security.session_verified) throw new DomainError(403, "TOTP_REQUIRED");
+  }
   return {
     kind: "member",
     userId: session.user.id,
@@ -82,6 +104,14 @@ export async function registerAuth(
   pool: Pool,
   auth = createAuth(pool, c),
 ) {
+  const factorLocks = new Pool({
+    connectionString: c.authUrl,
+    max: 3,
+    connectionTimeoutMillis: 5000,
+    query_timeout: 15000,
+  });
+  app.decorate("factorLocks", factorLocks);
+  app.addHook("onClose", async () => factorLocks.end());
   const ensureBootstrap = async () => {
     await pool.query(
       "INSERT INTO setup_bootstrap(id,token_hash,expires_at)VALUES(1,$1,now()+interval '30 minutes')ON CONFLICT DO NOTHING",
@@ -103,22 +133,112 @@ export async function registerAuth(
     method: ["GET", "POST"],
     url: "/api/auth/*",
     handler: async (req, reply) => {
+      const url = new URL(req.url, c.publicUrl);
       if (
-        decodeURIComponent(new URL(req.url, c.publicUrl).pathname).replace(
-          /\/+$/,
-          "",
-        ) === "/api/auth/sign-up/email" &&
-        !c.signup
+        c.mode === "selfhosted" &&
+        !c.signup &&
+        req.url.startsWith("/api/auth/sign-up/")
       )
         throw new DomainError(403, "SIGNUP_DISABLED");
-      const url = new URL(req.url, c.publicUrl);
-      const response = await auth.handler(
-        new Request(url, {
-          method: req.method,
-          headers: fromNodeHeaders(req.headers),
-          ...(req.body ? { body: JSON.stringify(req.body) } : {}),
-        }),
-      );
+      if (/%|\\|\/\//.test(url.pathname))
+        throw new DomainError(400, "INVALID_AUTH_PATH");
+      url.pathname = url.pathname.replace(/\/+$/, "");
+      const path = url.pathname;
+      if (path === "/api/auth/sign-up/email" && !c.signup)
+        throw new DomainError(403, "SIGNUP_DISABLED");
+      const headers = fromNodeHeaders(req.headers);
+      const factorOperation =
+        req.method === "POST" && path.startsWith("/api/auth/two-factor/");
+      const verifying =
+        factorOperation &&
+        [
+          "/api/auth/two-factor/verify-totp",
+          "/api/auth/two-factor/verify-backup-code",
+        ].includes(path);
+      const current = factorOperation
+        ? await auth.api.getSession({
+            headers,
+            query: { disableCookieCache: true, disableRefresh: true },
+          })
+        : undefined;
+      const run = async (
+        selected: () =>
+          | import("./account-security.js").VerifiedFactor
+          | undefined,
+      ) => {
+        if (
+          factorOperation &&
+          [
+            "/api/auth/two-factor/get-totp-uri",
+            "/api/auth/two-factor/generate-backup-codes",
+            "/api/auth/two-factor/disable",
+          ].includes(path)
+        ) {
+          if (!current) throw new DomainError(401, "AUTH_REQUIRED");
+          const security = await accountSecurity(
+            pool,
+            current.session.id,
+            current.user.id,
+          );
+          if (path.endsWith("/disable") && security.required)
+            throw new DomainError(403, "TOTP_REQUIRED_BY_WORKSPACE");
+          const factors = (
+            await pool.query(
+              'SELECT count(*)::integer AS count,COALESCE(bool_or(verified),false) AS verified FROM "twoFactor" WHERE "userId"=$1',
+              [current.user.id],
+            )
+          ).rows[0];
+          if (
+            factors.count > 1 ||
+            ((security.enabled || factors.verified) &&
+              !security.session_verified)
+          )
+            throw new DomainError(403, "TOTP_REQUIRED");
+        }
+        const response = await auth.handler(
+          new Request(url, {
+            method: req.method,
+            headers,
+            ...(req.body ? { body: JSON.stringify(req.body) } : {}),
+          }),
+        );
+        if (
+          verifying &&
+          response.ok &&
+          !(req.body as { disableSession?: boolean } | undefined)
+            ?.disableSession
+        ) {
+          const merged = new Headers(headers);
+          applySetCookies(merged, response.headers.getSetCookie());
+          const session = await auth.api.getSession({
+            headers: merged,
+            query: { disableCookieCache: true, disableRefresh: true },
+          });
+          const factor = selected();
+          if (
+            !factor ||
+            !session ||
+            !(await recordFactorProof(
+              pool,
+              session.session.id,
+              session.user.id,
+              factor,
+            ))
+          )
+            throw new DomainError(409, "FACTOR_CHANGED");
+        }
+        return response;
+      };
+      const response = factorOperation
+        ? await withFactorOperation(
+            pool,
+            factorLocks,
+            current?.user.id,
+            verifying,
+            run,
+          )
+        : await run(() => undefined);
+      reply.header("cache-control", "no-store");
       reply.code(response.status);
       for (const [key, value] of response.headers)
         if (key !== "set-cookie") reply.header(key, value);
@@ -126,6 +246,15 @@ export async function registerAuth(
       if (cookies.length) reply.header("set-cookie", cookies);
       return reply.send(await response.text());
     },
+  });
+  app.get("/api/v1/account/security", async (req, reply) => {
+    reply.header("cache-control", "no-store");
+    const session = await auth.api.getSession({
+      headers: fromNodeHeaders(req.headers),
+      query: { disableCookieCache: true, disableRefresh: true },
+    });
+    if (!session) throw new DomainError(401, "AUTH_REQUIRED");
+    return accountSecurity(pool, session.session.id, session.user.id);
   });
   app.get("/api/v1/setup", async () => {
     await ensureBootstrap();

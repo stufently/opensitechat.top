@@ -14,18 +14,23 @@ export async function api<T = any>(
     ...options,
     credentials: "same-origin",
     headers: {
-      ...(options.body instanceof FormData
-        ? {}
-        : { "Content-Type": "application/json" }),
+      ...(options.body !== undefined &&
+      options.body !== null &&
+      !(options.body instanceof FormData)
+        ? { "Content-Type": "application/json" }
+        : {}),
       ...options.headers,
     },
   });
   const body = response.status === 204 ? null : await response.json();
-  if (!response.ok)
-    throw new ApiError(
-      body?.error?.code ?? body?.code ?? "REQUEST_FAILED",
-      response.status,
-    );
+  if (!response.ok) {
+    const code = body?.error?.code ?? body?.code ?? "REQUEST_FAILED";
+    if (code === "TOTP_REQUIRED")
+      window.dispatchEvent(new Event("osc:security-required"));
+    if (code === "AUTH_REQUIRED")
+      window.dispatchEvent(new Event("osc:session-expired"));
+    throw new ApiError(code, response.status);
+  }
   return body;
 }
 export const post = (path: string, body: unknown) =>

@@ -81,12 +81,13 @@ function metadata(input: NotificationMetadata): NotificationMetadata {
 }
 export function createNotificationPort(
   config: AppConfig,
-  options: { request?: PushRequest } = {},
+  options: { request?: PushRequest; telegramRequest?: PushRequest } = {},
 ): NotificationPort {
   return {
     capabilities: {
       email: Boolean(config.smtpUrl),
       push: Boolean(config.pushVapid),
+      telegram: Boolean(config.telegram?.botToken),
     },
     allowsPushEndpoint,
     async email(input, signal) {
@@ -117,6 +118,117 @@ export function createNotificationPort(
             }
           : { status: "unknown", code: "TRANSPORT_FAILURE" };
       }
+    },
+    async telegram(input, externalSignal) {
+      if (!config.telegram?.botToken)
+        return { status: "permanent", code: "UNAVAILABLE" };
+      if (!/^-?[1-9][0-9]{0,19}$/.test(input.destination))
+        return { status: "permanent", code: "INVALID_DESTINATION" };
+      const signal = AbortSignal.any([
+        externalSignal,
+        AbortSignal.timeout(10000),
+      ]);
+      if (signal.aborted) return { status: "unknown", code: "TIMEOUT" };
+      if (!(await input.preSend()))
+        return { status: "permanent", code: "INVALID_DESTINATION" };
+      if (signal.aborted) return { status: "unknown", code: "TIMEOUT" };
+      const body = Buffer.from(
+        JSON.stringify({
+          chat_id: input.destination,
+          text: `OpenSiteChat: ${input.type}\nEvent: ${input.event_id}\n${input.dashboard_url}`,
+          disable_web_page_preview: true,
+          protect_content: true,
+        }),
+      );
+      return new Promise<NotificationResult>((resolve) => {
+        let done = false,
+          outgoing: ClientRequest | undefined;
+        const finish = (result: NotificationResult) => {
+          if (done) return;
+          done = true;
+          signal.removeEventListener("abort", cancel);
+          outgoing?.destroy();
+          resolve(result);
+        };
+        const cancel = () => finish({ status: "unknown", code: "TIMEOUT" });
+        signal.addEventListener("abort", cancel, { once: true });
+        try {
+          outgoing = (options.telegramRequest ?? request)(
+            new URL(
+              `https://api.telegram.org/bot${config.telegram!.botToken}/sendMessage`,
+            ),
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "Content-Length": body.length,
+              },
+              signal,
+              agent: false,
+            },
+            (response) => {
+              const status = response.statusCode ?? 0;
+              if (status !== 200) {
+                response.resume();
+                finish({
+                  status:
+                    status === 429 || status >= 500 ? "transient" : "permanent",
+                  code:
+                    status === 403 || status === 400
+                      ? "INVALID_DESTINATION"
+                      : "REJECTED",
+                });
+                return;
+              }
+              const chunks: Buffer[] = [];
+              let length = 0;
+              response.on("data", (chunk: Buffer) => {
+                length += chunk.length;
+                if (length > 4096) {
+                  response.destroy();
+                  finish({ status: "unknown", code: "TRANSPORT_FAILURE" });
+                } else chunks.push(chunk);
+              });
+              response.on("error", () =>
+                finish({ status: "unknown", code: "TRANSPORT_FAILURE" }),
+              );
+              response.on("end", () => {
+                try {
+                  const result = JSON.parse(Buffer.concat(chunks).toString());
+                  finish(
+                    result.ok === true
+                      ? { status: "sent" }
+                      : {
+                          status:
+                            result.error_code === 429 ||
+                            result.error_code >= 500
+                              ? "transient"
+                              : "permanent",
+                          code:
+                            result.error_code === 400 ||
+                            result.error_code === 403
+                              ? "INVALID_DESTINATION"
+                              : "REJECTED",
+                        },
+                  );
+                } catch {
+                  finish({ status: "unknown", code: "TRANSPORT_FAILURE" });
+                }
+              });
+            },
+          );
+          outgoing.on("error", () =>
+            finish({
+              status: "unknown",
+              code: signal.aborted ? "TIMEOUT" : "TRANSPORT_FAILURE",
+            }),
+          );
+          if (signal.aborted) cancel();
+          else outgoing.end(body);
+        } catch {
+          finish({ status: "unknown", code: "TRANSPORT_FAILURE" });
+        }
+      });
     },
     async push(input, externalSignal) {
       if (!config.pushVapid)

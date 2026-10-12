@@ -68,6 +68,14 @@ test("a committed message on a second API process produces an authorised websock
         },
       })
     ).json();
+    const ticketResponse = await b.inject({
+      method: "POST",
+      url: "/api/v1/widget/ws-ticket",
+      headers,
+      payload: {},
+    });
+    expect(ticketResponse.statusCode).toBe(201);
+    const ticket = ticketResponse.json().ticket;
     ws = new WebSocket(address.replace("http:", "ws:") + "/api/v1/realtime", {
       headers: { origin: c.widgetUrl },
     });
@@ -79,7 +87,7 @@ test("a committed message on a second API process produces an authorised websock
     ws.send(
       JSON.stringify({
         type: "authenticate",
-        token: session.token,
+        ticket,
         conversation_id: created.conversation.id,
       }),
     );

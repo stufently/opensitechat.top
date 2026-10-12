@@ -41,6 +41,18 @@ function readSaaSProfiles(path?: string) {
   }
 }
 export const ConfigSchema = Type.Object({
+  telegram: Type.Optional(
+    Type.Object(
+      {
+        botToken: Type.String({
+          pattern: "^[0-9]{5,20}:[A-Za-z0-9_-]{20,200}$",
+        }),
+        botUsername: Type.String({ pattern: "^[A-Za-z0-9_]{5,32}$" }),
+        webhookSecret: Type.String({ pattern: "^[A-Za-z0-9_-]{32,256}$" }),
+      },
+      { additionalProperties: false },
+    ),
+  ),
   saasCLIProfiles: Type.Optional(SaaSCLIProfilesSchema),
   cliProfiles: Type.Optional(
     Type.Array(
@@ -98,6 +110,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     return v;
   };
   const config: AppConfig = {
+    telegram:
+      env.TELEGRAM_BOT_TOKEN &&
+      env.TELEGRAM_BOT_USERNAME &&
+      env.TELEGRAM_WEBHOOK_SECRET
+        ? {
+            botToken: env.TELEGRAM_BOT_TOKEN,
+            botUsername: env.TELEGRAM_BOT_USERNAME,
+            webhookSecret: env.TELEGRAM_WEBHOOK_SECRET,
+          }
+        : undefined,
     saasCLIProfiles: readSaaSProfiles(env.CLI_SAAS_PROFILES_FILE),
     cliProfiles: (["codex", "grok"] as const).flatMap((kind) => {
       const prefix = `CLI_${kind.toUpperCase()}`;
@@ -151,6 +173,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
           }
         : undefined,
   };
+  if (
+    [
+      env.TELEGRAM_BOT_TOKEN,
+      env.TELEGRAM_BOT_USERNAME,
+      env.TELEGRAM_WEBHOOK_SECRET,
+    ].some(Boolean) &&
+    !config.telegram
+  )
+    throw new Error("INVALID_TELEGRAM_CONFIGURATION");
   if (
     [env.VAPID_SUBJECT, env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY].some(
       Boolean,

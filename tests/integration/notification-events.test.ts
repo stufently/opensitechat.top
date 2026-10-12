@@ -50,6 +50,9 @@ test("assignment records the current originating member privately for notificati
   expect(memberEvent!.payload.originating_membership_id).toBe(
     owner.actor.membershipId,
   );
+  expect(memberEvent!.payload.assignee_membership_id).toBe(
+    owner.actor.membershipId,
+  );
   const visitorEvents = await chat.getEvents(
     visitor,
     initial.conversation.id,

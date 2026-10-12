@@ -31,6 +31,9 @@ import {
   Send,
   PanelRight,
 } from "lucide-react";
+import { IntegrationsPage } from "./integrations.js";
+import { OwnershipPage } from "./governance.js";
+import { FactorChallenge, SecurityPage, SecurityBoundary } from "./security.js";
 import { KnowledgePage, Copilot } from "./knowledge.js";
 import { ReportsPage } from "./features/reports/index.js";
 import { EngagementEditor } from "./features/sites/engagement.js";
@@ -128,7 +131,11 @@ function App() {
     );
   if (!setup.data?.installed) return <Auth setup setupStatus={setup.data} />;
   if (!session.data?.user) return <Auth />;
-  return <Shell user={session.data.user} />;
+  return (
+    <SecurityBoundary>
+      <Shell user={session.data.user} />
+    </SecurityBoundary>
+  );
 }
 function Auth({
   setup = false,
@@ -138,6 +145,7 @@ function Auth({
   setupStatus?: SetupStatusValue;
 }) {
   const { t } = useTranslation();
+  const [challenge, setChallenge] = useState(false);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState<unknown>();
   const navigate = useNavigate();
@@ -165,7 +173,8 @@ function Auth({
         password: form.get("password"),
       });
       if (result.twoFactorRedirect) {
-        throw new ApiError("TOTP_REQUIRED", 401);
+        setChallenge(true);
+        return;
       }
       await client.invalidateQueries({ queryKey: ["session"] });
       navigate("/");
@@ -193,66 +202,83 @@ function Auth({
         <div className="auth-top">
           <Language />
         </div>
-        <form onSubmit={submit}>
-          <span className="eyebrow">
-            {setup ? "GET STARTED" : "YOUR WORKSPACE"}
-          </span>
-          <h2>{t(setup ? "setup" : "welcome")}</h2>
-          <p>{t(setup ? "setupHint" : "loginHint")}</p>
-          {setup && setupStatus && <SetupStatus status={setupStatus} />}
-          {setup && (
-            <>
-              <label>
-                {t("name")}
-                <input
-                  name="name"
-                  required
-                  autoComplete="name"
-                  maxLength={120}
-                />
-              </label>
-              <label>
-                {t("workspace")}
-                <input name="workspace" required maxLength={120} />
-              </label>
-              <label>
-                {t("token")}
-                <input
-                  name="token"
-                  type="password"
-                  required
-                  autoComplete="off"
-                />
-              </label>
-            </>
-          )}
-          <label>
-            {t("email")}
-            <input name="email" type="email" required autoComplete="username" />
-          </label>
-          <label>
-            {t("password")}
-            <input
-              name="password"
-              type="password"
-              required
-              minLength={12}
-              maxLength={128}
-              autoComplete={setup ? "new-password" : "current-password"}
-            />
-          </label>
-          <ErrorNotice error={error} />
-          <button
-            type="submit"
-            className="primary"
-            disabled={
-              busy || Boolean(setup && setupStatus?.setup_token_expired)
-            }
-          >
-            {busy ? t("loading") : t(setup ? "create" : "login")}
-            <ArrowUpRight size={17} />
-          </button>
-        </form>
+        {challenge ? (
+          <FactorChallenge
+            onSuccess={async () => {
+              await client.invalidateQueries({ queryKey: ["session"] });
+              await client.invalidateQueries({
+                queryKey: ["account-security"],
+              });
+              navigate("/");
+            }}
+          />
+        ) : (
+          <form onSubmit={submit}>
+            <span className="eyebrow">
+              {setup ? "GET STARTED" : "YOUR WORKSPACE"}
+            </span>
+            <h2>{t(setup ? "setup" : "welcome")}</h2>
+            <p>{t(setup ? "setupHint" : "loginHint")}</p>
+            {setup && setupStatus && <SetupStatus status={setupStatus} />}
+            {setup && (
+              <>
+                <label>
+                  {t("name")}
+                  <input
+                    name="name"
+                    required
+                    autoComplete="name"
+                    maxLength={120}
+                  />
+                </label>
+                <label>
+                  {t("workspace")}
+                  <input name="workspace" required maxLength={120} />
+                </label>
+                <label>
+                  {t("token")}
+                  <input
+                    name="token"
+                    type="password"
+                    required
+                    autoComplete="off"
+                  />
+                </label>
+              </>
+            )}
+            <label>
+              {t("email")}
+              <input
+                name="email"
+                type="email"
+                required
+                autoComplete="username"
+              />
+            </label>
+            <label>
+              {t("password")}
+              <input
+                name="password"
+                type="password"
+                required
+                minLength={12}
+                maxLength={128}
+                autoComplete={setup ? "new-password" : "current-password"}
+              />
+            </label>
+            <ErrorNotice error={error} />
+            <button
+              type="submit"
+              className="primary"
+              disabled={
+                busy || Boolean(setup && setupStatus?.setup_token_expired)
+              }
+            >
+              {busy ? t("loading") : t(setup ? "create" : "login")}
+              <ArrowUpRight size={17} />
+            </button>
+          </form>
+        )}
       </main>
     </div>
   );
@@ -344,6 +370,24 @@ function Shell({ user }: { user: { name: string; email: string } }) {
             <Globe size={19} />
             {t("notifications")}
           </NavLink>
+          {w.role !== "agent" && (
+            <NavLink to="/integrations">
+              <Globe size={19} />
+              {i18n.language.startsWith("ru") ? "Интеграции" : "Integrations"}
+            </NavLink>
+          )}
+          <NavLink to="/security">
+            <Lock size={19} />
+            {i18n.language.startsWith("ru")
+              ? "Безопасность аккаунта"
+              : "Account security"}
+          </NavLink>
+          <NavLink to="/ownership">
+            <Lock size={19} />
+            {i18n.language.startsWith("ru")
+              ? "Владелец пространства"
+              : "Workspace ownership"}
+          </NavLink>
         </nav>
         <div className="sidebar-bottom">
           <PresenceToggle key={w.id} workspace={w} />
@@ -380,6 +424,21 @@ function Shell({ user }: { user: { name: string; email: string } }) {
       </aside>
       <main className="main">
         <Routes>
+          <Route path="/security" element={<SecurityPage />} />
+          <Route
+            path="/ownership"
+            element={<OwnershipPage key={w.id} workspace={w} />}
+          />
+          <Route
+            path="/integrations"
+            element={
+              w.role === "agent" ? (
+                <Navigate to="/inbox" replace />
+              ) : (
+                <IntegrationsPage key={w.id} workspace={w} />
+              )
+            }
+          />
           <Route
             path="/reports"
             element={

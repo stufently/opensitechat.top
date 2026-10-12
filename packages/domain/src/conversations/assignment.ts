@@ -118,6 +118,7 @@ export class AssignmentService {
       await openServiceCycle(tx, updated);
       await lifecycleEvent(tx, updated, "conversation.assigned", {
         assigned: true,
+        assignee_membership_id: candidate.id,
       });
       await scheduleAssignment(tx, updated);
       return { assigned: true, assignee_id: candidate.id };

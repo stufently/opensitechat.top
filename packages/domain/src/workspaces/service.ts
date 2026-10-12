@@ -32,6 +32,9 @@ export async function memberTx<T>(
         )
       ).rows[0];
       if (!row) throw new DomainError(404, "NOT_FOUND");
+      const rank = { agent: 0, admin: 1, owner: 2 };
+      if (rank[row.role as Member["role"]] > rank[actor.role])
+        throw new DomainError(409, "MEMBERSHIP_CHANGED");
       return fn(tx, { ...actor, role: row.role });
     },
     isolation,

@@ -1,4 +1,12 @@
 import Fastify from "fastify";
+import swagger from "@fastify/swagger";
+import { registerIntegrations } from "./routes/integrations.js";
+import { createWebhookPort } from "../../../packages/adapters/src/integrations/webhooks.js";
+import type { WebhookPort } from "../../../packages/domain/src/ports/webhooks.js";
+import {
+  registerTokenBoundaries,
+  hasScopedAPIToken,
+} from "./plugins/api-tokens.js";
 import { createCLIProviders } from "../../../packages/adapters/src/ai/profiles.js";
 import { createSMTPVisitorMail } from "../../../packages/adapters/src/mail/smtp.js";
 import { createNotificationPort } from "../../../packages/adapters/src/notifications.js";
@@ -20,6 +28,7 @@ import cors from "@fastify/cors";
 import { serializeRequest } from "./plugins/logging.js";
 import { Pool } from "pg";
 import { registerAdministration } from "./routes/administration.js";
+import { registerGovernance } from "./routes/governance.js";
 import { registerAuth, createAuth } from "./plugins/auth.js";
 import { registerConversations } from "./routes/conversations.js";
 import { registerRealtime } from "./plugins/realtime.js";
@@ -36,6 +45,7 @@ export async function buildApp(
   providers: Map<string, AIProvider> = createCLIProviders(config),
   mailAdapter: VisitorMailAdapter | undefined = createSMTPVisitorMail(config),
   options: {
+    webhookPort?: WebhookPort;
     realtimeChat?: ConversationsService;
     storage?: StoragePort;
     attachmentService?: AttachmentService;
@@ -58,6 +68,27 @@ export async function buildApp(
     trustProxy: false,
     ajv: { customOptions: { removeAdditional: false } },
   });
+  registerTokenBoundaries(app);
+  await app.register(swagger, {
+    openapi: {
+      info: { title: "OpenSiteChat API", version: "1.0.0" },
+      components: {
+        securitySchemes: {
+          apiToken: {
+            type: "http",
+            scheme: "bearer",
+            bearerFormat: "osc_api_...",
+          },
+          cookieAuth: {
+            type: "apiKey",
+            in: "cookie",
+            name: "better-auth.session_token",
+          },
+        },
+      },
+    },
+  });
+
   const pool = new Pool({ connectionString: config.tenantUrl, max: 10 });
   const authPool = new Pool({ connectionString: config.authUrl, max: 5 });
   app.addHook("onRequest", async (request) => {
@@ -113,6 +144,15 @@ export async function buildApp(
     options.realtimeChat,
   );
   await registerAuth(app, config, authPool, auth);
+  await registerIntegrations(
+    app,
+    config,
+    auth,
+    authPool,
+    pool,
+    options.webhookPort ?? createWebhookPort(),
+  );
+  app.get("/api/v1/openapi", async () => app.swagger());
   await app.register(cors, {
     origin: async (origin: string | undefined) => {
       if (!origin) return false;
@@ -144,11 +184,13 @@ export async function buildApp(
     if (
       !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
       req.url.startsWith("/api/v1/workspaces/") &&
+      !hasScopedAPIToken(req) &&
       req.headers.origin !== new URL(config.publicUrl).origin
     )
       throw new DomainError(403, "INVALID_ORIGIN");
   });
   await registerAdministration(app, auth, authPool, pool);
+  await registerGovernance(app, config, auth, authPool, pool);
   const attachments = await registerAttachments(
     app,
     config,

@@ -3,7 +3,13 @@ import type { FastifyInstance } from "fastify";
 import { Pool, Client } from "pg";
 import type { WebSocket } from "ws";
 import type { AppConfig } from "../../../../packages/contracts/src/config.js";
-import type { Actor } from "../../../../packages/contracts/src/common.js";
+import {
+  DomainError,
+  object,
+  type Actor,
+} from "../../../../packages/contracts/src/common.js";
+import { fromNodeHeaders } from "better-auth/node";
+import { RealtimeCredentials } from "./realtime-credentials.js";
 import { getMember, type AuthInstance } from "./auth.js";
 import { ConversationsService } from "../../../../packages/domain/src/conversations/service.js";
 import { VisitorService } from "../../../../packages/domain/src/identity/visitor.js";
@@ -16,12 +22,13 @@ type Connection = {
   actor?: Actor;
   conversationId?: string;
   lastPong: number;
-  lastCursor?: string;
+  subscriptions: Map<string, { lastCursor?: string }>;
+  leaseId?: string;
+  closed: boolean;
   lastReceipt?: string;
   lastTyping?: boolean;
   generation: number;
-  snapshotBusy?: boolean;
-  snapshotAgain?: boolean;
+  snapshotOwner?: { generation: number; again: boolean };
   refresh: () => Promise<void>;
 };
 export async function registerRealtime(
@@ -35,13 +42,41 @@ export async function registerRealtime(
   await app.register(websocket, { options: { maxPayload: 8192 } });
   const heads = new Pool({ connectionString: c.realtimeUrl, max: 3 }),
     chat = realtimeChat ?? new ConversationsService(tenantPool),
-    visitors = new VisitorService(tenantPool, authPool, c);
+    visitors = new VisitorService(tenantPool, authPool, c),
+    credentials = new RealtimeCredentials(authPool, tenantPool, c.hashingKey);
+  app.post(
+    "/api/v1/widget/ws-ticket",
+    { schema: { body: object({}) } },
+    async (request, reply) => {
+      if (request.headers.origin !== new URL(c.widgetUrl).origin)
+        throw new DomainError(403, "INVALID_ORIGIN");
+      if (!request.headers.authorization?.startsWith("Bearer "))
+        throw new DomainError(401, "INVALID_SESSION");
+      const actor = await visitors.authenticate(
+        request.headers.authorization.slice(7),
+      );
+      reply.header("cache-control", "no-store");
+      return reply
+        .code(201)
+        .send(await credentials.issue(actor, new URL(c.widgetUrl).origin));
+    },
+  );
   const clients = new Set<Connection>();
+  const pending = new Set<Promise<void>>();
+  function work(promise: Promise<unknown>) {
+    const task = promise
+      .then(
+        () => {},
+        () => {},
+      )
+      .finally(() => pending.delete(task));
+    pending.add(task);
+  }
   let listener: Client | undefined,
     connecting = false,
     closing = false;
   function send(conn: Connection, data: unknown) {
-    if (conn.socket.readyState !== 1) return;
+    if (closing || conn.closed || conn.socket.readyState !== 1) return;
     if (conn.socket.bufferedAmount > 262144) {
       conn.socket.close(1013, "Slow connection");
       return;
@@ -49,6 +84,7 @@ export async function registerRealtime(
     conn.socket.send(JSON.stringify(data));
   }
   async function socketAllowed(conn: Connection) {
+    if (closing || conn.closed) return false;
     try {
       if (!operationsBlocked(await readOperationsState(c.operationsStatePath)))
         return true;
@@ -58,13 +94,19 @@ export async function registerRealtime(
     conn.socket.close(1013, "Maintenance");
     return false;
   }
-  async function hint(conn: Connection, knownHead?: any) {
-    if (!conn.actor || !conn.conversationId) return;
+  async function hint(
+    conn: Connection,
+    knownHead?: any,
+    id = conn.conversationId,
+  ) {
+    if (!conn.actor || !id) return;
+    const subscription = conn.subscriptions.get(id);
+    if (!subscription) return;
     if (!(await socketAllowed(conn))) return;
-    const actor = conn.actor,
-      id = conn.conversationId,
-      generation = conn.generation;
+    const generation = conn.generation;
     try {
+      await conn.refresh();
+      const actor = conn.actor!;
       const row =
         knownHead ??
         (
@@ -79,13 +121,23 @@ export async function registerRealtime(
         !row ||
         row.workspace_id !== actor.workspaceId ||
         row.conversation_id !== id ||
-        (conn.lastCursor && BigInt(cursor) <= BigInt(conn.lastCursor))
+        (subscription.lastCursor &&
+          BigInt(cursor) <= BigInt(subscription.lastCursor))
       )
         return;
       await chat.getConversation(actor, id);
-      if (conn.generation !== generation) return;
-      if (conn.lastCursor && BigInt(cursor) <= BigInt(conn.lastCursor)) return;
-      conn.lastCursor = cursor;
+      if (
+        conn.generation !== generation ||
+        conn.subscriptions.get(id) !== subscription ||
+        conn.closed
+      )
+        return;
+      if (
+        subscription.lastCursor &&
+        BigInt(cursor) <= BigInt(subscription.lastCursor)
+      )
+        return;
+      subscription.lastCursor = cursor;
       if (row)
         send(conn, {
           type: "cursor",
@@ -103,12 +155,12 @@ export async function registerRealtime(
     if (!conn.actor || !conn.conversationId || conn.socket.readyState !== 1)
       return;
     if (!(await socketAllowed(conn))) return;
-    if (conn.snapshotBusy) {
-      conn.snapshotAgain = true;
+    if (conn.snapshotOwner?.generation === conn.generation) {
+      conn.snapshotOwner.again = true;
       return;
     }
-    conn.snapshotBusy = true;
-    conn.snapshotAgain = false;
+    const owner = { generation: conn.generation, again: false };
+    conn.snapshotOwner = owner;
     const actor = conn.actor,
       id = conn.conversationId,
       generation = conn.generation;
@@ -139,8 +191,10 @@ export async function registerRealtime(
       if (conn.generation === generation)
         conn.socket.close(1008, "Access revoked");
     } finally {
-      conn.snapshotBusy = false;
-      if (conn.snapshotAgain) void ephemeral(conn);
+      if (conn.snapshotOwner === owner) {
+        conn.snapshotOwner = undefined;
+        if (owner.again) work(ephemeral(conn));
+      }
     }
   }
   async function connectListener() {
@@ -165,10 +219,12 @@ export async function registerRealtime(
           for (const conn of clients)
             if (
               conn.actor?.workspaceId === p.workspace_id &&
-              conn.conversationId === p.conversation_id
+              conn.subscriptions.has(p.conversation_id)
             )
-              if (msg.channel === "osc_ephemeral") void ephemeral(conn);
-              else void hint(conn);
+              if (msg.channel === "osc_ephemeral") {
+                if (conn.conversationId === p.conversation_id)
+                  work(ephemeral(conn));
+              } else work(hint(conn, undefined, p.conversation_id));
         } catch {
           /* A malformed hint cannot become an event. */
         }
@@ -180,99 +236,173 @@ export async function registerRealtime(
     }
   }
   await connectListener();
-  app.get("/api/v1/realtime", { websocket: true }, (socket, request) => {
-    if (
-      ![new URL(c.publicUrl).origin, new URL(c.widgetUrl).origin].includes(
-        String(request.headers.origin),
-      )
-    ) {
-      socket.close(1008, "Invalid origin");
-      return;
-    }
-    let token: string | undefined,
-      workspace: string | undefined,
-      busy = false;
-    const conn: Connection = {
-      socket,
-      generation: 0,
-      lastPong: Date.now(),
-      refresh: async () => {
-        if (operationsBlocked(await readOperationsState(c.operationsStatePath)))
-          throw new Error("MAINTENANCE");
-        if (!conn.actor) return;
-        conn.actor = token
-          ? await visitors.authenticate(token)
-          : await getMember(auth, authPool, request, workspace!);
+  app.get(
+    "/api/v1/realtime",
+    {
+      websocket: true,
+      preValidation: async (request) => {
+        if (closing || clients.size >= 2000)
+          throw new DomainError(503, "REALTIME_UNAVAILABLE");
+        if (
+          new URL(request.url, c.publicUrl).search ||
+          ![new URL(c.publicUrl).origin, new URL(c.widgetUrl).origin].includes(
+            String(request.headers.origin),
+          )
+        )
+          throw new DomainError(403, "INVALID_ORIGIN");
       },
-    };
-    clients.add(conn);
-    const deadline = setTimeout(
-      () => socket.close(1008, "Authentication required"),
-      5000,
-    );
-    socket.on("pong", () => {
-      conn.lastPong = Date.now();
-    });
-    socket.on("close", () => {
-      conn.generation++;
-      clearTimeout(deadline);
-      clients.delete(conn);
-    });
-    socket.on("message", async (raw) => {
-      if (busy) {
-        socket.close(1008, "Concurrent commands");
+    },
+    (socket, request) => {
+      if (
+        closing ||
+        clients.size >= 2000 ||
+        new URL(request.url, c.publicUrl).search ||
+        ![new URL(c.publicUrl).origin, new URL(c.widgetUrl).origin].includes(
+          String(request.headers.origin),
+        )
+      ) {
+        socket.close(1008, "Invalid origin");
         return;
       }
-      busy = true;
-      try {
-        if (operationsBlocked(await readOperationsState(c.operationsStatePath)))
-          throw new Error("MAINTENANCE");
-        const p = JSON.parse(raw.toString());
-        if (!conn.actor) {
-          if (p.type !== "authenticate") throw new Error("Authenticate first");
-          if (typeof p.token === "string") {
-            token = p.token;
-            conn.actor = await visitors.authenticate(p.token);
-          } else if (typeof p.workspace_id === "string") {
-            workspace = p.workspace_id;
-            conn.actor = await getMember(
-              auth,
-              authPool,
-              request,
-              p.workspace_id,
-            );
-          } else throw new Error("Missing credentials");
-          if (p.conversation_id) {
-            if (typeof p.conversation_id !== "string")
-              throw new Error("Invalid conversation");
+      let workspace: string | undefined,
+        busy = false;
+      const conn: Connection = {
+        socket,
+        generation: 0,
+        subscriptions: new Map(),
+        closed: false,
+        lastPong: Date.now(),
+        refresh: async () => {
+          if (!(await socketAllowed(conn))) throw new Error("MAINTENANCE");
+          if (!conn.actor) return;
+          if (conn.actor.kind === "visitor")
+            await credentials.assertCurrent(conn.actor);
+          else
+            conn.actor = await getMember(auth, authPool, request, workspace!);
+          if (conn.leaseId && !(await credentials.renew(conn.leaseId)))
+            throw new Error("LEASE_EXPIRED");
+        },
+      };
+      clients.add(conn);
+      const deadline = setTimeout(
+        () => socket.close(1008, "Authentication required"),
+        5000,
+      );
+      socket.on("pong", () => {
+        conn.lastPong = Date.now();
+      });
+      socket.on("close", () => {
+        conn.closed = true;
+        conn.generation++;
+        clearTimeout(deadline);
+        clients.delete(conn);
+        if (conn.leaseId) work(credentials.release(conn.leaseId));
+      });
+      const command = async (raw: import("ws").RawData) => {
+        if (busy) {
+          socket.close(1008, "Concurrent commands");
+          return;
+        }
+        busy = true;
+        try {
+          if (
+            operationsBlocked(await readOperationsState(c.operationsStatePath))
+          )
+            throw new Error("MAINTENANCE");
+          const p = JSON.parse(raw.toString());
+          if (!conn.actor) {
+            if (p.type !== "authenticate")
+              throw new Error("Authenticate first");
+            if (p.token !== undefined)
+              throw new Error("Long-lived socket credentials forbidden");
+            let scope: string;
+            if (typeof p.ticket === "string" && p.workspace_id === undefined) {
+              if (request.headers.origin !== new URL(c.widgetUrl).origin)
+                throw new Error("Invalid visitor origin");
+              conn.actor = await credentials.consume(
+                p.ticket,
+                String(request.headers.origin),
+              );
+              scope = `visitor:${conn.actor.sessionId}`;
+            } else if (
+              typeof p.workspace_id === "string" &&
+              p.ticket === undefined
+            ) {
+              if (request.headers.origin !== new URL(c.publicUrl).origin)
+                throw new Error("Invalid member origin");
+              workspace = p.workspace_id;
+              conn.actor = await getMember(
+                auth,
+                authPool,
+                request,
+                p.workspace_id,
+              );
+              const session = await auth.api.getSession({
+                headers: fromNodeHeaders(request.headers),
+                query: { disableCookieCache: true, disableRefresh: true },
+              });
+              if (!session) throw new Error("Missing credentials");
+              scope = `member:${session.session.id}`;
+            } else throw new Error("Missing credentials");
+            conn.leaseId = await credentials.claim(scope);
+            if (conn.closed || closing) {
+              await credentials.release(conn.leaseId);
+              conn.leaseId = undefined;
+              return;
+            }
+            if (p.conversation_id) {
+              if (typeof p.conversation_id !== "string")
+                throw new Error("Invalid conversation");
+              await chat.getConversation(conn.actor, p.conversation_id);
+              conn.conversationId = p.conversation_id;
+              conn.subscriptions.set(p.conversation_id, {});
+              conn.generation++;
+            }
+            clearTimeout(deadline);
+            send(conn, { type: "ready" });
+            work(ephemeral(conn));
+          } else if (
+            p.type === "subscribe" &&
+            typeof p.conversation_id === "string"
+          ) {
+            await conn.refresh();
+            if (
+              conn.actor.kind === "member" &&
+              !conn.subscriptions.has(p.conversation_id) &&
+              conn.subscriptions.size >= 50
+            )
+              throw new Error("Subscription limit");
             await chat.getConversation(conn.actor, p.conversation_id);
+            if (conn.actor.kind === "visitor") conn.subscriptions.clear();
+            conn.subscriptions.set(p.conversation_id, {});
             conn.conversationId = p.conversation_id;
             conn.generation++;
-          }
-          clearTimeout(deadline);
-          send(conn, { type: "ready" });
-          void ephemeral(conn);
-        } else if (
-          p.type === "subscribe" &&
-          typeof p.conversation_id === "string"
-        ) {
-          await chat.getConversation(conn.actor, p.conversation_id);
-          conn.conversationId = p.conversation_id;
-          conn.generation++;
-          conn.lastCursor = undefined;
-          conn.lastReceipt = undefined;
-          conn.lastTyping = undefined;
-          await hint(conn);
-          await ephemeral(conn);
-        } else if (p.type === "ping") send(conn, { type: "pong" });
-        else throw new Error("Unknown command");
-      } catch {
-        socket.close(1008, "Invalid command or credentials");
-      } finally {
-        busy = false;
-      }
-    });
-  });
+            conn.lastReceipt = undefined;
+            conn.lastTyping = undefined;
+            await hint(conn);
+            await ephemeral(conn);
+          } else if (
+            p.type === "unsubscribe" &&
+            typeof p.conversation_id === "string"
+          ) {
+            conn.subscriptions.delete(p.conversation_id);
+            if (conn.conversationId === p.conversation_id) {
+              conn.conversationId = undefined;
+              conn.generation++;
+              conn.lastReceipt = undefined;
+              conn.lastTyping = undefined;
+            }
+          } else if (p.type === "ping") send(conn, { type: "pong" });
+          else throw new Error("Unknown command");
+        } catch {
+          socket.close(1008, "Invalid command or credentials");
+        } finally {
+          busy = false;
+        }
+      };
+      socket.on("message", (raw) => work(command(raw)));
+    },
+  );
   let ticks = 0,
     polling = false;
   async function catchUp() {
@@ -280,11 +410,7 @@ export async function registerRealtime(
     polling = true;
     try {
       const ids = [
-        ...new Set(
-          [...clients]
-            .map((x) => x.conversationId)
-            .filter((x): x is string => Boolean(x)),
-        ),
+        ...new Set([...clients].flatMap((x) => [...x.subscriptions.keys()])),
       ];
       for (let offset = 0; offset < ids.length; offset += 500) {
         const rows = (
@@ -295,8 +421,10 @@ export async function registerRealtime(
         ).rows;
         const byId = new Map(rows.map((row) => [row.conversation_id, row]));
         for (const conn of clients) {
-          const row = byId.get(conn.conversationId);
-          if (row) void hint(conn, row);
+          for (const id of conn.subscriptions.keys()) {
+            const row = byId.get(id);
+            if (row) work(hint(conn, row, id));
+          }
         }
       }
     } catch {
@@ -306,8 +434,8 @@ export async function registerRealtime(
     }
   }
   const timer = setInterval(() => {
-    void connectListener();
-    void catchUp();
+    work(connectListener());
+    work(catchUp());
     ticks++;
     for (const conn of clients) {
       if (Date.now() - conn.lastPong > 60000) {
@@ -315,10 +443,14 @@ export async function registerRealtime(
         continue;
       }
       if (ticks % 5 === 0) conn.socket.ping();
-      void conn
-        .refresh()
-        .then(() => ephemeral(conn))
-        .catch(() => conn.socket.close(1008, "Access revoked"));
+      work(
+        conn
+          .refresh()
+          .then(() => ephemeral(conn))
+          .catch(() => {
+            conn.socket.close(1008, "Access revoked");
+          }),
+      );
     }
   }, 5000);
   timer.unref();
@@ -326,6 +458,7 @@ export async function registerRealtime(
     closing = true;
     clearInterval(timer);
     for (const conn of clients) conn.socket.terminate();
+    while (pending.size) await Promise.all([...pending]);
     await listener?.end();
     await heads.end();
   });

@@ -1,4 +1,4 @@
-export type NotificationChannel = "email" | "push";
+export type NotificationChannel = "email" | "push" | "telegram";
 export type NotificationEventType =
   | "message.created"
   | "conversation.handoff"
@@ -29,10 +29,17 @@ export type PushDestination = {
   keys: { p256dh: string; auth: string };
 };
 export interface NotificationPort {
-  readonly capabilities: { email: boolean; push: boolean };
+  readonly capabilities: { email: boolean; push: boolean; telegram?: boolean };
   allowsPushEndpoint(endpoint: string): boolean;
   email(
     input: NotificationMetadata & { destination: string },
+    signal: AbortSignal,
+  ): Promise<NotificationResult>;
+  telegram?(
+    input: Pick<NotificationMetadata, "event_id" | "type" | "dashboard_url"> & {
+      destination: string;
+      preSend: () => Promise<boolean>;
+    },
     signal: AbortSignal,
   ): Promise<NotificationResult>;
   push(

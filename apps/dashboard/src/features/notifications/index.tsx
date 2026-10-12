@@ -3,11 +3,13 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, post } from "../../api.js";
+import { TelegramConnections } from "../../governance.js";
 
 const en = {
   preferences: "Notification preferences",
   email: "Email notifications",
   push: "Browser notifications",
+  telegram: "Telegram notifications",
   enable: "Enable browser notifications",
   pushHint: "Enable notifications here, then save your preferences.",
   unavailable: "This channel is not configured",
@@ -67,6 +69,7 @@ const ru: Record<keyof typeof en, string> = {
   preferences: "Настройки уведомлений",
   email: "Уведомления по email",
   push: "Уведомления браузера",
+  telegram: "Уведомления Telegram",
   enable: "Включить уведомления браузера",
   pushHint: "Включите уведомления здесь, затем сохраните настройки.",
   unavailable: "Канал не настроен",
@@ -133,10 +136,10 @@ type Presence = {
 };
 type Preferences = {
   version: number;
-  channels: { email: boolean; push: boolean };
+  channels: { email: boolean; push: boolean; telegram?: boolean };
   event_types: string[];
   quiet_hours: { timezone: string; start: string; end: string } | null;
-  capabilities: { email: boolean; push: boolean };
+  capabilities: { email: boolean; push: boolean; telegram?: boolean };
   vapid_public_key: string | null;
   presence: Presence;
 };
@@ -327,6 +330,22 @@ export function NotificationsPage({ workspace: w }: { workspace: Workspace }) {
                 : words.pushHint}
           </small>
           {pushError && <p role="alert">{pushError}</p>}
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={value.channels.telegram ?? false}
+              disabled={!value.capabilities.telegram}
+              onChange={(event) =>
+                change({
+                  channels: {
+                    ...value.channels,
+                    telegram: event.target.checked,
+                  },
+                })
+              }
+            />
+            {words.telegram}
+          </label>
           <fieldset>
             <legend>{words.events}</legend>
             {[
@@ -449,6 +468,7 @@ export function NotificationsPage({ workspace: w }: { workspace: Workspace }) {
         </form>
       )}
       <SchedulePicker workspace={w} />
+      <TelegramConnections workspace={w} />
       {w.role !== "agent" && <DeliveryLog workspace={w} />}
     </div>
   );

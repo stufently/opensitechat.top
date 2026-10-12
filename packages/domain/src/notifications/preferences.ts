@@ -26,12 +26,12 @@ export const NOTIFICATION_EVENTS: NotificationEventType[] = [
 ];
 export type PreferencesOptions = {
   masterKey: string;
-  capabilities: { email: boolean; push: boolean };
+  capabilities: { email: boolean; push: boolean; telegram?: boolean };
   allowsPushEndpoint?: (endpoint: string) => boolean;
 };
 export type PreferencesPatch = {
   expected_version: number;
-  channels?: { email: boolean; push: boolean };
+  channels?: { email: boolean; push: boolean; telegram?: boolean };
   event_types?: NotificationEventType[];
   quiet_hours?: QuietHours | null;
 };
@@ -149,6 +149,9 @@ export class PreferencesService {
       channels: {
         email: p.email_enabled as boolean,
         push: p.push_enabled as boolean,
+        ...(this.options.capabilities.telegram === undefined
+          ? {}
+          : { telegram: p.telegram_enabled as boolean }),
       },
       event_types: p.event_types as NotificationEventType[],
       quiet_hours: p.quiet_hours as QuietHours | null,
@@ -166,13 +169,15 @@ export class PreferencesService {
     if (!Number.isInteger(patch.expected_version) || patch.expected_version < 1)
       throw new DomainError(422, "INVALID_PREFERENCES");
     if (patch.channels !== undefined) {
-      only(patch.channels, ["email", "push"]);
+      only(patch.channels, ["email", "push", "telegram"]);
       if (
         typeof patch.channels.email !== "boolean" ||
-        typeof patch.channels.push !== "boolean"
+        typeof patch.channels.push !== "boolean" ||
+        (patch.channels.telegram !== undefined &&
+          typeof patch.channels.telegram !== "boolean")
       )
         throw new DomainError(422, "INVALID_PREFERENCES");
-      for (const c of ["email", "push"] as const)
+      for (const c of ["email", "push", "telegram"] as const)
         if (patch.channels[c] && !this.options.capabilities[c])
           throw new DomainError(503, "CHANNEL_UNAVAILABLE", { channel: c });
     }
@@ -201,13 +206,14 @@ export class PreferencesService {
           current_version: prior.version,
         });
       await tx.query(
-        "UPDATE notification_preferences SET version=version+1,email_enabled=$2,push_enabled=$3,event_types=$4,quiet_hours=$5,updated_at=now()WHERE membership_id=$1",
+        "UPDATE notification_preferences SET version=version+1,email_enabled=$2,push_enabled=$3,event_types=$4,quiet_hours=$5,telegram_enabled=$6,updated_at=now()WHERE membership_id=$1",
         [
           current.membershipId,
           patch.channels?.email ?? prior.email_enabled,
           patch.channels?.push ?? prior.push_enabled,
           patch.event_types ?? prior.event_types,
           quiet === undefined ? prior.quiet_hours : quiet,
+          patch.channels?.telegram ?? prior.telegram_enabled,
         ],
       );
       await audit(

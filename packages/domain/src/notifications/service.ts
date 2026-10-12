@@ -9,6 +9,7 @@ import type {
   PushDestination,
 } from "../ports/notifications.js";
 import { NOTIFICATION_EVENTS, decryptPushDestination } from "./preferences.js";
+import { decryptTelegramDestination } from "../integrations/telegram.js";
 import { quietUntil } from "./schedule.js";
 // Each worker transaction owns its client/error listener and has a PG17 total bound.
 async function withTenant<T>(
@@ -125,7 +126,7 @@ export class NotificationService {
     if (!validEvent(row, actual.event_type)) return;
     const members = (
       await tx.query(
-        `SELECT m.id,p.email_enabled,p.push_enabled FROM memberships m JOIN notification_preferences p ON p.membership_id=m.id
+        `SELECT m.id,p.email_enabled,p.push_enabled,p.telegram_enabled FROM memberships m JOIN notification_preferences p ON p.membership_id=m.id
    WHERE m.state='active'AND $1=ANY(p.event_types)AND m.id IS DISTINCT FROM $2::uuid AND(CASE WHEN $1 IN('sla.breached','sla.escalated') THEN m.role IN('owner','admin') ELSE(m.id=$3::uuid OR($3::uuid IS NULL AND $4='human_queue')) END)`,
         [
           actual.event_type,
@@ -139,7 +140,7 @@ export class NotificationService {
       for (const channel of ["email", "push"] as const)
         if (m[`${channel}_enabled`])
           await tx.query(
-            `INSERT INTO notification_deliveries(workspace_id,event_id,conversation_id,site_id,membership_id,channel,event_type)VALUES($1,$2,$3,$4,$5,$6,$7)ON CONFLICT(workspace_id,event_id,membership_id,channel)DO NOTHING`,
+            `INSERT INTO notification_deliveries(workspace_id,event_id,conversation_id,site_id,membership_id,channel,event_type)VALUES($1,$2,$3,$4,$5,$6,$7)ON CONFLICT DO NOTHING`,
             [
               tx.workspaceId,
               actual.id,
@@ -150,6 +151,33 @@ export class NotificationService {
               actual.event_type,
             ],
           );
+    const telegram = (
+      await tx.query(
+        `SELECT t.*,m.role FROM telegram_connections t JOIN memberships m ON m.id=t.membership_id JOIN notification_preferences p ON p.membership_id=m.id
+      WHERE t.revoked_at IS NULL AND m.state='active' AND p.telegram_enabled AND $1=ANY(p.event_types) AND m.id IS DISTINCT FROM $2::uuid
+      AND ((t.kind='group' AND m.role IN('owner','admin')) OR (t.kind='private' AND (CASE WHEN $1 IN('sla.breached','sla.escalated') THEN m.role IN('owner','admin') ELSE (m.id=$3::uuid OR($3::uuid IS NULL AND $4='human_queue')) END)))`,
+        [
+          actual.event_type,
+          row.origin ?? null,
+          row.assignee_id,
+          row.handling_mode,
+        ],
+      )
+    ).rows;
+    for (const destination of telegram)
+      await tx.query(
+        `INSERT INTO notification_deliveries(workspace_id,event_id,conversation_id,site_id,membership_id,channel,event_type,telegram_connection_id,telegram_destination_hash)VALUES($1,$2,$3,$4,$5,'telegram',$6,$7,$8)ON CONFLICT DO NOTHING`,
+        [
+          tx.workspaceId,
+          actual.id,
+          row.id,
+          row.site_id,
+          destination.membership_id,
+          actual.event_type,
+          destination.id,
+          destination.destination_hash,
+        ],
+      );
   }
   private async fenced(tx: TenantTx, c: NotificationClaim) {
     return (
@@ -163,11 +191,26 @@ export class NotificationService {
     const row = (
       await tx.query(canonicalSql, [job.event_id, job.conversation_id])
     ).rows[0];
+    const telegram =
+      job.channel === "telegram"
+        ? (
+            await tx.query(
+              "SELECT * FROM telegram_connections WHERE id=$1 AND membership_id=$2 AND destination_hash=$3 AND revoked_at IS NULL",
+              [
+                job.telegram_connection_id,
+                job.membership_id,
+                job.telegram_destination_hash,
+              ],
+            )
+          ).rows[0]
+        : null;
     if (
+      (job.channel === "telegram" && !telegram) ||
       !validEvent(row, job.event_type) ||
       row.site_id !== job.site_id ||
       row.origin === job.membership_id ||
       (!job.event_type.startsWith("sla.") &&
+        telegram?.kind !== "group" &&
         !(
           row.assignee_id === job.membership_id ||
           (row.assignee_id === null && row.handling_mode === "human_queue")
@@ -176,16 +219,16 @@ export class NotificationService {
       return null;
     const m = (
       await tx.query(
-        `SELECT m.role,m.available,m.last_seen_at,p.version,p.event_types,p.email_enabled,p.push_enabled,p.quiet_hours,
+        `SELECT m.role,m.available,m.last_seen_at,p.version,p.event_types,p.email_enabled,p.push_enabled,p.telegram_enabled,p.quiet_hours,
    m.available AND m.last_seen_at>clock_timestamp()-interval'60 seconds'AS online FROM memberships m JOIN notification_preferences p ON p.membership_id=m.id WHERE m.id=$1 AND m.state='active'`,
         [job.membership_id],
       )
     ).rows[0];
     if (
       !m?.[`${job.channel}_enabled`] ||
-      !this.port.capabilities[job.channel as "email" | "push"] ||
+      !this.port.capabilities[job.channel as "email" | "push" | "telegram"] ||
       !m.event_types.includes(job.event_type) ||
-      (job.event_type.startsWith("sla.") &&
+      ((job.event_type.startsWith("sla.") || telegram?.kind === "group") &&
         !["owner", "admin"].includes(m.role)) ||
       (job.event_type === "message.created" && m.online)
     )
@@ -249,7 +292,14 @@ export class NotificationService {
           ])
         ).rows[0].email;
         destinations = email ? [{ destination: email }] : [];
-      } else
+      } else if (job.channel === "telegram")
+        destinations = (
+          await tx.query(
+            "SELECT * FROM telegram_connections WHERE id=$1 AND membership_id=$2 AND revoked_at IS NULL",
+            [job.telegram_connection_id, job.membership_id],
+          )
+        ).rows;
+      else
         destinations = (
           await tx.query(
             `SELECT *FROM push_subscriptions WHERE membership_id=$1 AND revoked_at IS NULL AND notification_session_current(membership_id,auth_session_id)ORDER BY created_at,id`,
@@ -304,6 +354,18 @@ export class NotificationService {
         if (!email) return false;
         prepared.destinations[0].destination = email;
       }
+      if (job.channel === "telegram")
+        return !!(
+          await tx.query(
+            "SELECT id FROM telegram_connections WHERE id=$1 AND membership_id=$2 AND sealed=$3 AND destination_hash=$4 AND revoked_at IS NULL",
+            [
+              prepared.destinations[0].id,
+              job.membership_id,
+              prepared.destinations[0].sealed,
+              job.telegram_destination_hash,
+            ],
+          )
+        ).rowCount;
       if (subscription)
         return !!(
           await tx.query(
@@ -376,7 +438,13 @@ export class NotificationService {
     };
     const milliseconds = prepared.job.channel === "email" ? 20000 : 10000;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let domainIO: Promise<any> | undefined;
+    const domainIO = new Set<Promise<unknown>>();
+    const own = <T>(promise: Promise<T>) => {
+      domainIO.add(promise);
+      return promise;
+    };
+    let closing = false,
+      failedDomainIO: PromiseRejectedResult | undefined;
     const successfulPush: any[] = [];
     let invalidDevice: NotificationResult | undefined;
     let abortListener: (() => void) | undefined;
@@ -406,12 +474,14 @@ export class NotificationService {
         for (const destination of prepared.destinations) {
           if (controller.signal.aborted)
             return { status: "unknown", code: "UNAVAILABLE" };
-          domainIO = this.current(
-            c,
-            prepared,
-            prepared.job.channel === "push" ? destination : undefined,
+          const current = own(
+            this.current(
+              c,
+              prepared,
+              prepared.job.channel === "push" ? destination : undefined,
+            ),
           );
-          if (!(await domainIO)) {
+          if (!(await current)) {
             stale = true;
             return { status: "permanent", code: "INVALID_DESTINATION" };
           }
@@ -423,7 +493,44 @@ export class NotificationService {
               { ...metadata, destination: destination.destination },
               controller.signal,
             );
-          else {
+          else if (prepared.job.channel === "telegram") {
+            let chatId: string | undefined;
+            try {
+              chatId = decryptTelegramDestination(
+                destination,
+                this.options.masterKey,
+              );
+            } catch {
+              /* Invalid sealed destination is permanent. */
+            }
+            response =
+              chatId && this.port.telegram
+                ? await this.port.telegram(
+                    {
+                      event_id: metadata.event_id,
+                      type: metadata.type,
+                      dashboard_url: metadata.dashboard_url,
+                      destination: chatId,
+                      preSend: async () => {
+                        if (
+                          closing ||
+                          this.stopped ||
+                          controller.signal.aborted
+                        )
+                          return false;
+                        const allowed = await own(this.current(c, prepared));
+                        return (
+                          allowed &&
+                          !closing &&
+                          !this.stopped &&
+                          !controller.signal.aborted
+                        );
+                      },
+                    },
+                    controller.signal,
+                  )
+                : { status: "permanent", code: "INVALID_DESTINATION" };
+          } else {
             let subscription: PushDestination | undefined;
             try {
               subscription = decryptPushDestination(
@@ -452,25 +559,27 @@ export class NotificationService {
             normalized.status === "permanent" &&
             normalized.code === "INVALID_DESTINATION"
           ) {
-            domainIO = withTenant(this.pool, c.workspace_id, async (tx) => {
-              if (await this.fenced(tx, c))
-                await tx.query(
-                  "UPDATE push_subscriptions SET revoked_at=COALESCE(revoked_at,clock_timestamp())WHERE id=$1 AND membership_id=$2 AND sealed=$3",
-                  [
-                    destination.id,
-                    prepared.job.membership_id,
-                    destination.sealed,
-                  ],
-                );
-            });
-            await domainIO;
+            const revoke = own(
+              withTenant(this.pool, c.workspace_id, async (tx) => {
+                if (await this.fenced(tx, c))
+                  await tx.query(
+                    "UPDATE push_subscriptions SET revoked_at=COALESCE(revoked_at,clock_timestamp())WHERE id=$1 AND membership_id=$2 AND sealed=$3",
+                    [
+                      destination.id,
+                      prepared.job.membership_id,
+                      destination.sealed,
+                    ],
+                  );
+              }),
+            );
+            await revoke;
             invalidDevice = normalized;
             continue;
           }
           if (normalized.status !== "sent") return normalized;
           if (prepared.job.channel === "push") successfulPush.push(destination);
         }
-        return prepared.job.channel === "email" || successfulPush.length
+        return prepared.job.channel !== "push" || successfulPush.length
           ? { status: "sent" }
           : (invalidDevice ?? {
               status: "permanent",
@@ -489,13 +598,18 @@ export class NotificationService {
         aborted,
       ]);
     } finally {
+      closing = true;
       if (timer) clearTimeout(timer);
       if (abortListener)
         controller.signal.removeEventListener("abort", abortListener);
       clearInterval(heartbeat);
       await heartbeatPromise;
-      await domainIO;
+      const settled = await Promise.allSettled(domainIO);
+      failedDomainIO = settled.find(
+        (operation) => operation.status === "rejected",
+      );
     }
+    if (failedDomainIO) throw failedDomainIO.reason;
     await withTenant(this.pool, c.workspace_id, async (tx) => {
       if (!(await this.fenced(tx, c))) return;
       const job = (

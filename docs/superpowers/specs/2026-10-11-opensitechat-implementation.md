@@ -1,6 +1,8 @@
 # OpenSiteChat: спецификация реализации v1
 
-Версия 1.2 · 11 октября 2026 года. Нормативные требования к приложению; реализация закрытой альфы начата. Наличие требования здесь не означает его выполнение: [фактическое покрытие и проверки](../../acceptance/implementation-progress.md).
+Версия 1.3 · 12 октября 2026 года. Нормативные требования к приложению; реализация закрытой альфы начата. Наличие требования здесь не означает его выполнение: [фактическое покрытие и проверки](../../acceptance/implementation-progress.md).
+
+Уточнение владельца 12 октября: сначала бесплатные self-hosted и облачная версия. Платную версию делать после появления пользователей, заранее её не реализовывать. Поэтому Team, subscriptions, checkout, payment adapters/webhooks, prepaid AI и платёжные критерии ниже — отложенные проектные заметки, **не требования текущей реализации или выпуска**. Задача15 теперь реализует только ограничения ресурсов бесплатного облака. Существующий технический учёт ИИ сохраняется; продажи credits не добавляются. Юрисдикция и платёжный провайдер сейчас не выбираются.
 
 Уточнение владельца при реализации: ИИ внутри чата и проверки используют локальные Codex/Grok CLI. [Принятый ADR0001](../../adr/0001-local-cli-ai.md) заменяет OpenAI/Ollama adapters и обязательные embeddings на CLI generation/FTS retrieval; локальный запуск CLI не обеспечивает offline inference. Остальные quality/fencing/budget требования сохраняются.
 
@@ -8,11 +10,11 @@
 
 ## 1. Результат и границы поставки
 
-Создать собственный чат с нуля для небольших компаний: бесплатный self-hosted и SaaS Free/Team с одним функциональным ядром. Языки EN/RU. Посетитель пишет анонимно, оператор отвечает в общей панели, ИИ готовит черновики или отвечает по опубликованным знаниям и передаёт разговор человеку.
+Создать собственный чат с нуля для небольших компаний: бесплатный self-hosted и бесплатное облако с одним функциональным ядром. Языки EN/RU. Посетитель пишет анонимно, оператор отвечает в общей панели, ИИ готовит черновики или отвечает по опубликованным знаниям и передаёт разговор человеку.
 
 - P0: самостоятельная установка, пользователи/роли, сайты, виджет, inbox, текст/картинки, история, контакты, шаблоны, приватные заметки, офлайн-обращения, SMTP/push, backup/restore.
-- P1: знания, copilot/autopilot, бюджеты, отчёты/SLA/CSAT, простые правила, Telegram-уведомления, API/webhooks, перенос данных, публичный SaaS и биллинг.
-- P2: новые каналы, CRM, визуальный конструктор, нативные приложения, расширенные ACL. Они не входят в задачи реализации v1.
+- P1: знания, copilot/autopilot, технические бюджеты ИИ, отчёты/SLA/CSAT, простые правила, Telegram-уведомления, API/webhooks, перенос данных и бесплатный публичный SaaS.
+- P2: платная версия после набора пользователей; новые каналы, CRM, визуальный конструктор, нативные приложения, расширенные ACL. Они не входят в задачи реализации v1.
 
 Нефункциональные числа ниже — критерии будущей приёмки, а не измеренные результаты. Публичная v1 включает P0 и P1.
 
@@ -291,7 +293,7 @@ UI переводит по code; серверное message — безопасн
 | GET/POST/PATCH W/sites | Admin+ | Валидируемые settings, expected_version |
 | POST W/sites/{id}/origins; POST .../verify | Admin+ | origin/method → challenge; verify → job, без произвольного URL |
 | GET/POST/PATCH/DELETE W/memberships | Admin+/Owner restrictions | invite, role, availability/capacity; нельзя удалить последнего Owner |
-| POST W/ownership-transfer; POST .../accept | Owner / invited owner | Reauth, одноразовый token 24 часа; смена атомарно |
+| GET/POST W/ownership/transfers; DELETE W/ownership/transfers/{id}; POST W/ownership/accept | Owner request/revoke; target acceptance | Reauth обоих участников; действующий сотрудник, одноразовый token 24 часа; в SaaS TOTP target до повышения, смена атомарно |
 | GET/POST/PATCH/DELETE W/knowledge/sources | Admin+ | site_id обязателен в create/filter; FAQ/text/url; удаление сразу исключает из retrieval |
 | POST W/knowledge/sources/{id}/versions | Admin+ | content/url → import job; 202 |
 | POST W/knowledge/sources/{id}/publish | Admin+ | version_id, expected_version → active version |
@@ -303,10 +305,11 @@ UI переводит по code; серверное message — безопасн
 | GET W/reports | Admin+ | site/date range ≤90 суток → definitions, metrics, timezone |
 | GET/PATCH W/sites/{id}/automation | Admin+ | starter buttons ≤3, invitation rule ≤1 |
 | GET/POST/PATCH/DELETE W/webhooks | Admin+ | endpoint, event_types, include_body explicit |
-| GET W/deliveries; POST W/deliveries/{id}/retry | Admin+ | redacted status; retry создаёт новый attempt, сохраняет event_id |
+| GET W/webhook-deliveries; POST W/webhook-deliveries/{id}/retry | Admin+ | redacted status; retry только dead, UUID idempotency_key, сохраняет event_id |
 | GET/POST/DELETE W/api-tokens | Admin+ | scopes, expiry; secret только при создании |
 | GET/PATCH W/notifications | Member own preferences | каналы, quiet hours, subscriptions |
-| POST W/telegram/connect; DELETE W/telegram/connect | Admin+ | Одноразовый connect code; подтверждённый chat_id, без ответов в inbox |
+| GET W/telegram; POST W/telegram/codes; DELETE W/telegram/{id} | Member own private chat; Admin+ workspace groups | Одноразовый connect code 10 минут; chat_id только из trusted bot callback, без ответов в inbox |
+| POST /api/v1/integrations/telegram/callback | Bot secret header | Ограниченный Telegram update; одноразовый /start code, fresh membership и соответствующий тип чата |
 | POST W/exports; GET W/exports/{id} | Admin+ | scope/format → job; download через authenticated endpoint |
 | POST W/imports/dry-run; POST W/imports | Admin+, empty workspace | archive_id/checksum → validation/job; idempotent |
 | DELETE W/visitors/{id} | Admin+ | reauth → deletion job; access barrier сразу, purge ≤24h |
@@ -495,7 +498,9 @@ BYOK daily budget — локальный ограничитель отправл
 
 Перед site autopilot: 20 тестовых вопросов, Admin просматривает ответы и вручную подтверждает включение. Project release dataset ≥100 EN/RU: ≥20 unanswerable и ≥20 adversarial/cross-tenant; ≥90% grounded answerable, ≥95% correct handoff unanswerable, 0 утечек/публикаций после takeover. Это проверка на фиксированном наборе с сохранёнными model/prompt/source versions. Прогон повторяется при смене model/prompt/chunking/retrieval. Knowledge gaps — агрегированные темы из handoff с redact; FAQ draft требует ручной публикации.
 
-## 9. SaaS, квоты, платежи
+## 9. Бесплатное облако и квоты; отложенные платежи
+
+В текущей версии реализуется только Free. Платные строки таблиц, платёжные routes/tables/ports и §9.2 описывают возможное продолжение после пользователей: сейчас не создавать для них код, интерфейс оплаты или fake payment adapter. ИИ включается только после отдельной настройки серверных CLI-профилей; существующие личные профили разрешены владельцем для ревью, а не для постоянной работы приложения. Приложение не продаёт credits и не обещает оплаченный платформой trial.
 
 ### 9.1. Entitlements
 
@@ -506,7 +511,7 @@ BYOK daily budget — локальный ограничитель отправл
 | Retention сообщений | 90 суток | 365 суток |
 | Storage | 500 MiB | 5 GiB |
 | Knowledge | 50 sources / 8000 chunks | 500 sources / 80000 chunks |
-| ИИ | BYOK; one-off platform trial ≤$1 после verification | BYOK либо отдельный prepaid AI balance |
+| ИИ | Настроенный серверный CLI-профиль и технические лимиты; по умолчанию выключен | Отложено вместе с платной версией |
 
 Self-hosted не имеет лицензионных квот/платного feature lock. Rate/file/context limits остаются техническими настройками. SaaS Free имеет branding; self-hosted может его убрать. AI не включён безлимитно в $19. Тарифы — параметры plan_versions, не `if paid` в UI/domain.
 
@@ -522,7 +527,7 @@ SaaS adaptive challenge включается при повторной масс�
 
 Поле admission_until для уже открытых dialogs при исчерпании месячного bucket равно моменту исчерпания+7 дней; resolve завершает доступ раньше. Обновление через workspace admission epoch позволяет не переписывать все dialogs в одной transaction: effective deadline вычисляется из epoch, локальное поле — materialized snapshot. Upgrade/rollover инвалидирует прежний epoch.
 
-### 9.2. Billing state machine
+### 9.2. Billing state machine — отложено, не реализовывать сейчас
 
 `free → checkout_pending → active → past_due → free` либо `active → canceled_at_period_end → free`.
 
@@ -601,8 +606,8 @@ CI: types/lint/build, unit/integration, route schemas, migration empty+previous,
 | IT-05 | Два budget accounts, parallel reservation, midnight rollover | Ни один account не уходит выше лимита, old unknown удержан |
 | IT-06 | Same-site другой visitor / другой workspace / revoked membership | REST, WS, attachments, export, search и RAG отказывают |
 | IT-07 | Lost NOTIFY, 2 API replicas, reconnect и slow consumer | Durable history восстанавливается, buffer ограничен, ACK messages не теряются |
-| IT-08 | Invoice webhook out-of-order и repeated top-up | Canonical entitlement, одно credit, grace не продлевается |
-| IT-09 | Changed retention с downgrade | 14-дневное предупреждение, после deadline только допустимое удаление |
+| IT-08 | Отложено: invoice webhook и top-up платной версии | Не входит в приёмку текущей бесплатной версии |
+| IT-09 | Уменьшение retention | 14-дневное предупреждение, после deadline только допустимое удаление |
 | IT-10 | ZIP traversal/bomb, partial import crash | Без записи вне staging; resume idempotent; public не видит частичное состояние |
 | IT-11 | Email scanner GET и replay identify nonce | GET не consumes link, nonce повтор отклонён, email не объединяет личности |
 | IT-12 | Quota reached в гонке двух первых messages | Ровно доступное число принято, отвергнутый текст сохранён в UI |

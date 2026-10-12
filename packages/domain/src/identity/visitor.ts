@@ -124,6 +124,9 @@ export class VisitorService {
     assertion: IdentityAssertion,
   ): Promise<IdentityResult> {
     return withTenant(this.pool, actor.workspaceId, async (tx) => {
+      await tx.query("SELECT id FROM workspaces WHERE id=$1 FOR SHARE", [
+        actor.workspaceId,
+      ]);
       // Site serialization prevents races assigning the same external ID to two visitors.
       const site = (
         await tx.query(
@@ -283,6 +286,18 @@ export async function assertVisitor(
   actor: Visitor,
   lock = false,
 ) {
+  if (lock) {
+    // workspace SHARE -> site NO KEY UPDATE -> visitor FOR UPDATE.
+    // FK insert takes KEY SHARE on sites; conversation commands already hold
+    // workspace then site FOR UPDATE before this visitor row.
+    await tx.query("SELECT id FROM workspaces WHERE id=$1 FOR SHARE", [
+      tx.workspaceId,
+    ]);
+    await tx.query(
+      "SELECT id FROM sites WHERE id=$1 AND workspace_id=$2 FOR NO KEY UPDATE",
+      [actor.siteId, tx.workspaceId],
+    );
+  }
   const row = (
     await tx.query(
       `SELECT v.* FROM visitors v JOIN sites s ON s.id=v.site_id AND s.workspace_id=v.workspace_id JOIN workspaces w ON w.id=v.workspace_id WHERE v.id=$1 AND v.site_id=$2 AND v.deleted_at IS NULL AND s.state='active' AND w.lifecycle='active' ${lock ? "FOR UPDATE OF v" : ""}`,

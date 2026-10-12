@@ -760,3 +760,82 @@ test("concurrent reset and identify avoid a foreign-key lock deadlock", async ()
     await racePool.end();
   }
 });
+
+test("concurrent reset and member receipt avoid the site foreign-key deadlock", async () => {
+  const f = await fixture();
+  const conversation = await new ConversationsService(pool).createConversation(
+    f.visitor,
+    {
+      first_message: {
+        client_message_id: randomUUID(),
+        body: "open",
+        attachment_ids: [],
+      },
+    },
+    randomUUID(),
+  );
+  const holder = await root.connect();
+  const racePool = new Pool({
+    connectionString:
+      config.tenantUrl + "?application_name=osc-reset-receipt-race",
+    max: 2,
+  });
+  const service = new VisitorService(racePool, auth, config);
+  const chat = new ConversationsService(racePool);
+  const pending: Promise<unknown>[] = [];
+  const waitLocks = async (n: number) => {
+    for (let i = 0; i < 100; i++) {
+      const count = Number(
+        (
+          await root.query(
+            "SELECT count(*)FROM pg_stat_activity WHERE application_name='osc-reset-receipt-race'AND wait_event_type='Lock'",
+          )
+        ).rows[0].count,
+      );
+      if (count >= n) return;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    throw new Error("Expected reset/receipt lock barrier");
+  };
+  try {
+    await holder.query("BEGIN");
+    await holder.query("SELECT id FROM visitors WHERE id=$1 FOR UPDATE", [
+      f.visitor.visitorId,
+    ]);
+    const resetting = service.resetVisitor(f.visitor).then(
+      (value) => ({ value, error: undefined as any }),
+      (error) => ({ value: undefined, error }),
+    );
+    pending.push(resetting);
+    await waitLocks(1);
+    const receipt = chat
+      .updateReceipts(f.actor, conversation.conversation.id, {
+        delivered_seq: "1",
+        read_seq: "1",
+      })
+      .then(
+        (value) => ({ value, error: undefined as any }),
+        (error) => ({ value: undefined, error }),
+      );
+    pending.push(receipt);
+    await waitLocks(2);
+    await holder.query("ROLLBACK");
+    const [reset, peer] = await Promise.all([resetting, receipt]);
+    expect(reset.error).toBeUndefined();
+    expect(reset.value?.token).toBeTruthy();
+    expect(peer.error).toBeUndefined();
+    expect(
+      (
+        await root.query(
+          "SELECT delivered_seq,read_seq FROM read_positions WHERE conversation_id=$1 AND reader_kind='member'",
+          [conversation.conversation.id],
+        )
+      ).rows[0],
+    ).toMatchObject({ delivered_seq: "1", read_seq: "1" });
+  } finally {
+    await holder.query("ROLLBACK");
+    holder.release();
+    await Promise.allSettled(pending);
+    await racePool.end();
+  }
+});

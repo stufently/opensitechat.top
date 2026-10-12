@@ -1,4 +1,7 @@
 import { Pool } from "pg";
+import { createWebhookPort } from "../../../packages/adapters/src/integrations/webhooks.js";
+import { WebhooksService } from "../../../packages/domain/src/integrations/webhooks.js";
+import { startWebhookWorker } from "./handlers/webhooks.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { loadConfig } from "../../../packages/contracts/src/config.js";
 import { schemaReady } from "../../../packages/db/src/migrate.js";
@@ -30,6 +33,8 @@ let knowledge: ReturnType<typeof startKnowledgeImportWorker> | undefined;
 let assignment: ReturnType<typeof startServiceCycleWorker> | undefined;
 let sla: ReturnType<typeof startServiceCycleWorker> | undefined;
 let serviceTenant: Pool | undefined;
+let webhookTenant: Pool | undefined;
+let webhooks: ReturnType<typeof startWebhookWorker> | undefined;
 let service: NotificationService | undefined;
 let timer: ReturnType<typeof setInterval> | undefined;
 let cleanupPromise: Promise<void> | undefined;
@@ -44,8 +49,14 @@ async function cleanup() {
       knowledge?.stop(),
       assignment?.stop(),
       sla?.stop(),
+      webhooks?.stop(),
     ]);
-    await Promise.all([pool?.end(), tenant?.end(), serviceTenant?.end()]);
+    await Promise.all([
+      pool?.end(),
+      tenant?.end(),
+      serviceTenant?.end(),
+      webhookTenant?.end(),
+    ]);
   })();
   return cleanupPromise;
 }
@@ -126,6 +137,16 @@ async function start() {
       return true;
     }
   };
+  webhookTenant = new Pool({
+    connectionString: config.tenantUrl,
+    max: 3,
+    connectionTimeoutMillis: 5000,
+  });
+  webhooks = startWebhookWorker(
+    pool,
+    new WebhooksService(webhookTenant, createWebhookPort(), config),
+    serviceBlocked,
+  );
   assignment = startServiceCycleWorker(
     pool,
     new AssignmentService(serviceTenant),

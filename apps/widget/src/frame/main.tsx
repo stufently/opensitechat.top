@@ -199,8 +199,9 @@ function Widget() {
   const conversation = useRef<any>(undefined),
     cursor = useRef("0"),
     activeToken = useRef<string | undefined>(undefined),
-    busy = useRef(false),
-    catchUpAgain = useRef(false),
+    busy = useRef<
+      { sessionToken: string; target: string; again: boolean } | undefined
+    >(undefined),
     deliveryBusy = useRef<string | undefined>(undefined),
     ws = useRef<WebSocket | undefined>(undefined),
     bottom = useRef<HTMLDivElement>(null);
@@ -210,7 +211,7 @@ function Widget() {
     setToken(undefined);
     setValidated(false);
     setConnected(false);
-    catchUpAgain.current = false;
+    busy.current = undefined;
     conversation.current = undefined;
     setHandlingMode(undefined);
     setRatingState(undefined);
@@ -276,16 +277,18 @@ function Widget() {
     async function catchUp() {
       const target = conversation.current?.id,
         sessionToken = activeToken.current;
-      if (!target || !sessionToken) return;
+      if (!target || !sessionToken) return false;
+      const running = busy.current;
+      if (running?.sessionToken === sessionToken && running.target === target) {
+        running.again = true;
+        return false;
+      }
+      const owner = { sessionToken, target, again: false };
+      busy.current = owner;
       const ownsConversation = () =>
+        busy.current === owner &&
         activeToken.current === sessionToken &&
         conversation.current?.id === target;
-      if (busy.current) {
-        catchUpAgain.current = true;
-        return;
-      }
-      busy.current = true;
-      catchUpAgain.current = false;
       try {
         let more = true,
           rounds = 0;
@@ -293,7 +296,7 @@ function Widget() {
           const history = await request(
             `/conversations/${target}/events?cursor=${cursor.current}`,
           );
-          if (!ownsConversation()) return;
+          if (!ownsConversation()) return false;
           cursor.current = history.next_cursor;
           more = history.has_more;
           for (const event of history.items) {
@@ -320,7 +323,7 @@ function Widget() {
             return [...byId.values()].slice(-200);
           });
         }
-        if (more) catchUpAgain.current = true;
+        if (more) owner.again = true;
         try {
           const rating = await request(`/conversations/${target}/csat`);
           if (ownsConversation()) {
@@ -335,13 +338,15 @@ function Widget() {
         } catch {
           if (ownsConversation()) setRatingState(undefined);
         }
+        return ownsConversation() && !more;
       } catch {
         if (ownsConversation()) setConnected(false);
+        return false;
       } finally {
-        busy.current = false;
-        if (catchUpAgain.current) {
-          catchUpAgain.current = false;
-          void catchUp();
+        if (busy.current === owner) {
+          const drain = owner.again && ownsConversation();
+          busy.current = undefined;
+          if (drain) void catchUp();
         }
       }
     },
@@ -570,7 +575,7 @@ function Widget() {
     async function connect() {
       try {
         config ??= await request("/config");
-        if (!alive) return;
+        if (!alive || activeToken.current !== token) return;
         if (
           config.site.public_key !== siteKey ||
           (!continuation && !config.allowed_origins.includes(parentOrigin))
@@ -578,7 +583,6 @@ function Widget() {
           setUnavailable(true);
           return;
         }
-        setValidated(true);
         setSite(config.site);
         setEngagement(config.engagement);
         setOperatorsAvailable(
@@ -589,6 +593,7 @@ function Widget() {
         setLanguage(config.site.default_locale === "ru" ? "ru" : "en");
         if (!initialized) {
           const active = await request("/conversations/recent");
+          if (!alive || activeToken.current !== token) return;
           if (active.conversation) {
             conversation.current = active.conversation;
             setHandlingMode(active.conversation.handling_mode);
@@ -596,10 +601,16 @@ function Widget() {
               BigInt(active.conversation.last_public_seq) > 200n
                 ? String(BigInt(active.conversation.last_public_seq) - 200n)
                 : "0";
-            await catchUp();
+            if (!(await catchUp())) throw new Error("RESTORATION_INCOMPLETE");
           }
           initialized = true;
         }
+        if (!alive || activeToken.current !== token) return;
+        setValidated(true);
+        const credential = await request("/ws-ticket", {
+          method: "POST",
+          body: JSON.stringify({}),
+        });
         if (!alive || activeToken.current !== token) return;
         const socket = new WebSocket(config.websocket_url);
         ws.current = socket;
@@ -607,7 +618,7 @@ function Widget() {
           socket.send(
             JSON.stringify({
               type: "authenticate",
-              token,
+              ticket: credential.ticket,
               conversation_id: conversation.current?.id,
             }),
           );
@@ -1293,6 +1304,7 @@ function Widget() {
       <form
         onSubmit={(e) => {
           e.preventDefault();
+          if (!validated) return;
           if (pending) {
             void deliver(pending);
             return;
@@ -1334,6 +1346,7 @@ function Widget() {
             (!pending && images.some((x) => x.state !== "ready")) ||
             unavailable ||
             !token ||
+            !validated ||
             (!pending && !body.trim() && !images.length) ||
             [...body].length > 8000
           }

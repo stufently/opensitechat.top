@@ -13,6 +13,7 @@
 ## Global Constraints
 
 - Self-hosted бесплатный, без лицензирования через SaaS; Apache 2.0; реализация с нуля.
+- Уточнение владельца12октября: текущая реализация только бесплатные self-hosted и облако. Task15 — только Free quotas/usage; подписки, checkout, payment adapters/webhooks и prepaid AI не реализовывать заранее. Серверную CLI-авторизацию владелец настроит позже; личные профили только для ревью.
 - P0 human chat — закрытая альфа. Публичная v1 включает AI и SaaS из P1.
 - Node.js24, PostgreSQL17; совместимые версии остальных зависимостей закрепляются lockfile в задаче 01.
 - EN/RU, текст≤8000 Unicode code points, JPEG/PNG/WebP≤5MiB, максимум 3 вложения/message.
@@ -233,17 +234,17 @@ pnpm test:restore
 
 ## Этап F. SaaS
 
-### 15. Entitlements, квоты, subscription и prepaid AI
+### 15. Ограничения ресурсов бесплатного облака
 
-**Files:** `packages/domain/src/billing/{entitlements,quotas,subscriptions,payments}.ts`, `packages/domain/src/ports/payment-provider.ts`, `packages/adapters/src/payments/{fake,provider}.ts`, `apps/api/src/routes/billing.ts`, `apps/dashboard/src/features/billing/`, `tests/integration/billing.test.ts`.
+**Files:** `packages/domain/src/quotas/{policy,admission,usage}.ts`, `apps/api/src/routes/usage.ts`, `apps/dashboard/src/features/usage/`, `tests/integration/cloud-quotas.test.ts`.
 
-**Interfaces:** `admitConversation(tx,ctx,resourceId): Promise<Admission>`; `reserveStorage(tx,ctx,input): Promise<QuotaReservation>`; `reconcileSubscription(objectId): Promise<void>`; PaymentProvider из spec§9. Provider filename меняется на имя выбранного сервиса в ADR.
+**Interfaces:** `admitConversation(tx,ctx,resourceId): Promise<Admission>`; `reserveStorage(tx,ctx,input): Promise<QuotaReservation>`; `getUsage(ctx): Promise<Usage>`. Политика Free задаётся доверенной конфигурацией сервера; self-hosted без лицензионных квот.
 
-- [ ] Tests IT-08/09/12: boundary500 и concurrent501st; same create key onequota; existing grace7 дней; Free fallback; webhook raw signature/replay/reorder;7 дней nonpayment+14downgrade; past_due recovery, canceled reactivation, checkout TTL, selected resources API; onecredit/topup; chargeback stopsAI only; selfhost noquota.
-- [ ] Запустить billing suite с fake adapter, подтвердить FAIL.
-- [ ] Реализовать plan_versions/atomic counters/ledger, usage UI, cancellation/downgrade data preservation и authoritative reconcile; получить от владельца юрисдикцию и выбрать доступного payment provider перед production adapter.
-- [ ] Получить PASS и provider sandbox evidence; redirect checkout не активирует тариф; client не может переключить mode изSaaS вselfhost.
-- [ ] Commit `feat: add cloud quotas and payment reconciliation`.
+- [ ] Tests IT-12: boundary500 и concurrent501st; same create key onequota; existing grace7 дней/UTCrollover; Free fallback; atomic1site/2members/500MiB/50sources/8000chunks; import reservations; selfhost noquota.
+- [ ] Запустить quota suite, подтвердить FAIL.
+- [ ] Реализовать версионированную Free policy/atomic counters/reservations, usage UI и предупреждения80%/100%; клиент не переключает mode изSaaS вselfhost. Не удалять данные немедленно при административном уменьшении лимита:14дней предупреждения.
+- [ ] Получить PASS. Не добавлять subscriptions, checkout, payment provider/fake adapter, денежный trial или продажу AI credits.
+- [ ] Commit `feat: add free cloud resource limits`.
 
 ### 16. SaaS onboarding, domain proof и abuse limits
 
@@ -251,7 +252,7 @@ pnpm test:restore
 
 **Interfaces:** `createDomainChallenge(ctx,siteId,origin): Promise<Challenge>`; `verifyDomain(ctx,challengeId): Promise<Verification>`; `getWidgetConfig(publicKey,origin): Promise<PublicConfig>`.
 
-- [ ] Tests: verified email доtrial; proofDNS/file exactorigin; spoofed XFF не обходит rate limit;20msg/min burst5; unverifiedsite blocked; revoked domain/site blocks newbootstrap; one-off AI trial не повторяется для domain/account;1000creates/IP ограничены до списания quota, shared counters2API.
+- [ ] Tests: verified email доworkspaceactivation; proofDNS/file exactorigin; spoofed XFF не обходит rate limit;20msg/min burst5; unverifiedsite blocked; revoked domain/site blocks newbootstrap;1000creates/IP ограничены до списания quota, shared counters2API; AI без настроенного серверного профиля недоступен.
 - [ ] Запустить onboarding suites, подтвердить FAIL.
 - [ ] Реализовать Signup→workspace→site→proof→script→test; externalfallbackcontact на quota; rate limits shared между 2API, trusted proxy list, S3 и cloud config без localdisk assumption.
 - [ ] Получить PASS; подтвердить region/provider configuration, domain TLS и workspaces isolation на staging.
@@ -268,8 +269,8 @@ pnpm test:restore
 - [ ] Добавить release assertions: readiness приAI outage остаётся 200; worker/outbox lag alerts; удаление/backup recovery; mobile/browsermatrix; localAI generation+embedding без внешнего egress.
 - [ ] Запустить targeted suite, исправить реальные FAIL, затем types/lint/build/integration/E2E и AIeval без подмены skipped результатом PASS.
 - [ ] Повторить load gate после всех функций, restore PITR drill для целейRPO15 мин/RTO4 ч; сохранить evidence и параметры. Не обещать эти значения без измерения.
-- [ ] Провести 5 пилотных сайтов, закрыть blockers, уточнить тарифы/лимиты по расходам; опубликовать LICENSE/NOTICE/SBOM и install/API/privacy/upgrade docs.
-- [ ] Проверить выбранные hosting country, payment provider, Privacy/Terms/subprocessors/support. Эти входные данные предоставляет владелец; без них public paid launch закрыт.
+- [ ] Провести 5 пилотных сайтов, закрыть blockers, уточнить Free лимиты по расходам; подготовить LICENSE/NOTICE/SBOM и install/API/privacy/upgrade docs.
+- [ ] Проверить выбранные hosting country, Privacy/Terms/subprocessors/support бесплатного SaaS. Внешние входные данные предоставляет владелец; без них публичный облачный запуск закрыт. Платёжный провайдер/юрисдикция оплаты и IT-08 отложены вместе с платной версией.
 - [ ] Commit `docs: record verified v1 release acceptance`; tag/release/deploy только в рамках отдельной авторизации на публикацию.
 
 ## Зависимости и покрытие
