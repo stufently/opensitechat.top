@@ -48,8 +48,16 @@ const texts = {
     emailLink: "Email me a link",
     emailSent: "Check your inbox for a one-time link.",
     emailFailed: "We could not send a link. Please try again later.",
+    aiActive: "AI assistant is replying",
+    humanQueue: "Waiting for a team member",
+    requestHuman: "Talk to a person",
+    handoffFailed: "We could not request a team member. Please try again.",
   },
   ru: {
+    aiActive: "Отвечает ИИ-помощник",
+    humanQueue: "Ожидаем оператора",
+    requestHuman: "Позвать оператора",
+    handoffFailed: "Не удалось позвать оператора. Повторите запрос.",
     image: "Изображение",
     loadingImage: "Загружаем изображение…",
     imageUnavailable: "Изображение недоступно — повторить",
@@ -132,6 +140,9 @@ const parentMessage = (data: unknown) => {
   if (validParentOrigin()) parent.postMessage(data, parentOrigin);
 };
 function Widget() {
+  const [handlingMode, setHandlingMode] = useState<string>();
+  const [handoffPending, setHandoffPending] = useState(false);
+  const [handoffFailed, setHandoffFailed] = useState(false);
   const [opened, setOpened] = useState(continuation),
     [token, setToken] = useState<string>(),
     [validated, setValidated] = useState(false),
@@ -180,6 +191,9 @@ function Widget() {
     setConnected(false);
     catchUpAgain.current = false;
     conversation.current = undefined;
+    setHandlingMode(undefined);
+    setHandoffPending(false);
+    setHandoffFailed(false);
     cursor.current = "0";
     setMessages([]);
     setOlderMessages([]);
@@ -249,6 +263,22 @@ function Widget() {
           );
           cursor.current = history.next_cursor;
           more = history.has_more;
+          for (const event of history.items) {
+            if (event.type === "conversation.handoff")
+              setHandlingMode("human_queue");
+            else if (event.type === "conversation.ai_resumed")
+              setHandlingMode("ai_active");
+            else if (event.type === "conversation.assigned")
+              setHandlingMode(
+                event.payload.assigned ? "human_active" : "human_queue",
+              );
+            else if (
+              event.type === "message.created" &&
+              event.payload.message?.sender_kind === "agent" &&
+              event.payload.message.visibility !== "private"
+            )
+              setHandlingMode("human_active");
+          }
           setMessages((old) => {
             const byId = new Map(old.map((m) => [m.id, m]));
             for (const e of history.items)
@@ -306,6 +336,7 @@ function Widget() {
           conversation.current.id !== data.conversation.id
         ) {
           conversation.current = data.conversation;
+          setHandlingMode(data.conversation.handling_mode);
           cursor.current = "0";
           setMessages([]);
           if (ws.current?.readyState === 1)
@@ -462,6 +493,7 @@ function Widget() {
           const active = await request("/conversations/active");
           if (active.conversation) {
             conversation.current = active.conversation;
+            setHandlingMode(active.conversation.handling_mode);
             cursor.current =
               BigInt(active.conversation.last_public_seq) > 200n
                 ? String(BigInt(active.conversation.last_public_seq) - 200n)
@@ -697,6 +729,48 @@ function Widget() {
           ×
         </button>
       </header>
+      {(handlingMode === "ai_active" || handlingMode === "human_queue") && (
+        <div className="ai-mode" role="status">
+          <span>
+            {handlingMode === "ai_active" ? t.aiActive : t.humanQueue}
+          </span>
+          {handlingMode === "ai_active" && (
+            <button
+              type="button"
+              disabled={handoffPending}
+              onClick={async () => {
+                const target = conversation.current?.id;
+                const sessionToken = activeToken.current;
+                if (!target || !sessionToken || handoffPending) return;
+                setHandoffPending(true);
+                setHandoffFailed(false);
+                try {
+                  const result = await request(
+                    `/conversations/${target}/handoff`,
+                    { method: "POST", body: "{}" },
+                  );
+                  if (
+                    activeToken.current === sessionToken &&
+                    conversation.current?.id === target
+                  ) {
+                    conversation.current = result;
+                    setHandlingMode(result.handling_mode);
+                  }
+                } catch {
+                  if (activeToken.current === sessionToken)
+                    setHandoffFailed(true);
+                } finally {
+                  if (activeToken.current === sessionToken)
+                    setHandoffPending(false);
+                }
+              }}
+            >
+              {t.requestHuman}
+            </button>
+          )}
+          {handoffFailed && <small role="alert">{t.handoffFailed}</small>}
+        </div>
+      )}
       <div className="history" aria-live="polite">
         {ephemeral && <p className="greeting">{t.ephemeral}</p>}
         {separate && <p className="greeting">{t.separate}</p>}

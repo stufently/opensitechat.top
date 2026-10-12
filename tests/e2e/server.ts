@@ -39,7 +39,26 @@ const providers = new Map<string, AIProvider>([
   [
     "codex",
     {
+      identity: () => ({
+        provider: "codex",
+        model: "browser-fixture-v1",
+        prompt: "fixture-v1",
+        retrieval: "fts-v1",
+        chunking: "bytes-v1",
+      }),
       async generate(input) {
+        if (JSON.stringify(input).includes("PRIVATE_PURPOSE_BROWSER"))
+          throw new Error("Private note reached the provider fixture");
+        if (input.purpose && input.purpose !== "draft")
+          return {
+            answer: {
+              rephrase: "Rephrased public text.",
+              translate: "Перевод публичного текста.",
+              summary: "Private conversation summary.",
+            }[input.purpose],
+            citation_ids: [],
+            handoff: false,
+          };
         if (input.question.startsWith("Fixture unknown accounting "))
           throw new Error("synthetic outcome unknown");
         return input.sources.length
@@ -65,7 +84,7 @@ await new KnowledgeService(pool).save(owner.actor, site.id, {
 await new AIService(pool, providers).configure(owner.actor, site.id, {
   enabled: true,
   provider: "codex",
-  call_limit: 50,
+  call_limit: 1000,
 });
 const authPool = new Pool({ connectionString: c.authUrl });
 const secondWorkspace = (
@@ -103,6 +122,8 @@ const attachmentWorker = startAttachmentWorker(
   createStorage(c),
 );
 const website = createServer((req, res) => {
+  const requestedSite =
+    /^\/site\/([a-f0-9]{48})$/.exec(req.url ?? "")?.[1] ?? site.public_key;
   if (
     req.method === "POST" &&
     ["/setup-test/reset", "/setup-test/expire", "/setup-test/restore"].includes(
@@ -174,7 +195,7 @@ const website = createServer((req, res) => {
           second_workspace: secondWorkspace,
           site: site.id,
         })
-      : `<!doctype html><html lang="en"><meta charset="utf-8"><title>Widget test website</title><body><h1>Example website</h1><p>A real visitor page.</p><script src="${c.publicUrl}/widget/loader.js" data-site="${site.public_key}" defer></script></body></html>`,
+      : `<!doctype html><html lang="en"><meta charset="utf-8"><title>Widget test website</title><body><h1>Example website</h1><p>A real visitor page.</p><script src="${c.publicUrl}/widget/loader.js" data-site="${requestedSite}" defer></script></body></html>`,
   );
 });
 website.listen(6433, "127.0.0.1");

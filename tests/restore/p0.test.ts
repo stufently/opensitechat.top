@@ -108,6 +108,124 @@ function ops(db: string) {
     ),
   );
 }
+it("accepts AI execution metadata without FORCE RLS only when runtime roles have no direct privileges", async () => {
+  const p = ops("source");
+  try {
+    const tables = await source.query(
+      "SELECT relname,relrowsecurity,relforcerowsecurity FROM pg_class WHERE oid=ANY($1::regclass[]) ORDER BY relname",
+      [["public.ai_execution_slots", "public.ai_execution_turns"]],
+    );
+    expect(tables.rows).toEqual([
+      {
+        relname: "ai_execution_slots",
+        relrowsecurity: false,
+        relforcerowsecurity: false,
+      },
+      {
+        relname: "ai_execution_turns",
+        relrowsecurity: false,
+        relforcerowsecurity: false,
+      },
+    ]);
+    const grants = await source.query(
+      "SELECT role,table_name FROM unnest($1::text[]) role CROSS JOIN unnest($2::text[]) table_name WHERE has_table_privilege(role,table_name,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN') OR has_any_column_privilege(role,table_name,'SELECT,INSERT,UPDATE,REFERENCES')",
+      [
+        runtimeRoles,
+        ["public.ai_execution_slots", "public.ai_execution_turns"],
+      ],
+    );
+    expect(grants.rows).toEqual([]);
+    await expect(
+      p.verify(await p.migrations(), false),
+    ).resolves.toBeUndefined();
+  } finally {
+    await p.close();
+  }
+});
+it("rejects an unrelated workspace table without FORCE RLS", async () => {
+  const p = ops("source");
+  await source.query("CREATE TABLE public.restore_unsafe(workspace_id uuid)");
+  try {
+    const migrations = await p.migrations();
+    await expect(p.verify(migrations, false)).rejects.toMatchObject({
+      code: "VERIFICATION_FAILED",
+    });
+    await source.query(
+      "ALTER TABLE public.restore_unsafe ENABLE ROW LEVEL SECURITY",
+    );
+    await expect(p.verify(migrations, false)).rejects.toMatchObject({
+      code: "VERIFICATION_FAILED",
+    });
+    await source.query(
+      "ALTER TABLE public.restore_unsafe FORCE ROW LEVEL SECURITY",
+    );
+    await expect(p.verify(migrations, false)).resolves.toBeUndefined();
+  } finally {
+    await source.query("DROP TABLE public.restore_unsafe");
+    await p.close();
+  }
+});
+it.each(["ai_execution_slots", "ai_execution_turns"])(
+  "rejects direct runtime and PUBLIC grants on technical table %s",
+  async (table) => {
+    const p = ops("source");
+    try {
+      const migrations = await p.migrations();
+      for (const role of [...runtimeRoles, "PUBLIC"]) {
+        for (const privilege of [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER",
+          "MAINTAIN",
+          "SELECT(workspace_id)",
+          "INSERT(workspace_id)",
+          "UPDATE(workspace_id)",
+          "REFERENCES(workspace_id)",
+        ]) {
+          await source.query(
+            `GRANT ${privilege} ON public.${table} TO ${role}`,
+          );
+          try {
+            await expect(p.verify(migrations, false)).rejects.toMatchObject({
+              code: "VERIFICATION_FAILED",
+            });
+          } finally {
+            await source.query(
+              `REVOKE ${privilege} ON public.${table} FROM ${role}`,
+            );
+          }
+        }
+      }
+      await expect(p.verify(migrations, false)).resolves.toBeUndefined();
+    } finally {
+      await p.close();
+    }
+  },
+);
+it("rejects inherited column access to AI execution metadata", async () => {
+  const p = ops("source");
+  await source.query("CREATE ROLE osc_restore_metadata_reader NOLOGIN");
+  try {
+    await source.query(
+      "GRANT SELECT(workspace_id) ON public.ai_execution_turns TO osc_restore_metadata_reader",
+    );
+    await source.query("GRANT osc_restore_metadata_reader TO osc_job");
+    await expect(p.verify(await p.migrations(), false)).rejects.toMatchObject({
+      code: "VERIFICATION_FAILED",
+    });
+  } finally {
+    await source.query("REVOKE osc_restore_metadata_reader FROM osc_job");
+    await source.query(
+      "REVOKE SELECT(workspace_id) ON public.ai_execution_turns FROM osc_restore_metadata_reader",
+    );
+    await source.query("DROP ROLE osc_restore_metadata_reader");
+    await p.close();
+  }
+});
 it("preserves real canonical DB/private files, migrations, auth and FORCE RLS through a cold dump and fresh restore", async () => {
   const workspace = randomUUID(),
     other = randomUUID(),

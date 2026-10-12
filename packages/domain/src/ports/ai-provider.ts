@@ -1,4 +1,13 @@
+export type AIPurpose = "draft" | "rephrase" | "translate" | "summary";
+export type AIRequestOptions = {
+  purpose?: AIPurpose;
+  message_id?: string;
+  target_locale?: "en" | "ru";
+};
 export type GenerateInput = {
+  purpose?: AIPurpose;
+  selected_text?: string;
+  target_locale?: "en" | "ru";
   locale: "en" | "ru";
   question: string;
   messages: { sender: "visitor" | "agent" | "ai"; text: string }[];
@@ -8,9 +17,18 @@ export type GeneratedReply = {
   answer: string;
   citation_ids: string[];
   handoff: boolean;
+  clarification?: boolean;
   usage?: ActualUsage;
 };
+export type AIProviderIdentity = {
+  provider: string;
+  model: string;
+  prompt: string;
+  retrieval: string;
+  chunking: string;
+};
 export interface AIProvider {
+  identity?(): AIProviderIdentity | null;
   metadata?(): AIProviderMetadata;
   generate(
     input: GenerateInput,

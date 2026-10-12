@@ -300,9 +300,20 @@ export class PostgresOperations {
     )
       throw new OperationError("VERIFICATION_FAILED");
     const unsafe = await this.pool.query(
-      "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attname='workspace_id' AND NOT a.attisdropped) AND c.relname NOT IN('installation','outbox_index','realtime_heads','attachment_jobs','attachment_workspace_turns','notification_jobs','notification_workspace_turns') AND NOT(c.relrowsecurity AND c.relforcerowsecurity)",
+      "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attname='workspace_id' AND NOT a.attisdropped) AND c.relname NOT IN('installation','outbox_index','realtime_heads','attachment_jobs','attachment_workspace_turns','notification_jobs','notification_workspace_turns','ai_execution_slots','ai_execution_turns') AND NOT(c.relrowsecurity AND c.relforcerowsecurity)",
     );
     if (unsafe.rowCount) throw new OperationError("VERIFICATION_FAILED");
+    // AI execution metadata is accessible only through scoped definer functions.
+    // Effective privilege checks also cover PUBLIC, inherited and column grants.
+    const exposedExecutionMetadata = await this.pool.query(
+      "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relname=ANY($1) AND EXISTS(SELECT 1 FROM pg_roles r WHERE r.rolname=ANY($2) AND (has_table_privilege(r.oid,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN') OR has_any_column_privilege(r.oid,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')))",
+      [
+        ["ai_execution_slots", "ai_execution_turns"],
+        roles.map((role) => role.rolname),
+      ],
+    );
+    if (exposedExecutionMetadata.rowCount)
+      throw new OperationError("VERIFICATION_FAILED");
     if (
       installed &&
       !(

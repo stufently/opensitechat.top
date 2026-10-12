@@ -318,10 +318,12 @@ function Shell({ user }: { user: { name: string; email: string } }) {
             <Inbox size={19} />
             {t("inbox")}
           </NavLink>
-          <NavLink to="/knowledge">
-            <Globe size={19} />
-            {t("knowledge")}
-          </NavLink>
+          {w.role !== "agent" && (
+            <NavLink to="/knowledge">
+              <Globe size={19} />
+              {t("knowledge")}
+            </NavLink>
+          )}
           <NavLink to="/sites">
             <Globe size={19} />
             {t("sites")}
@@ -380,7 +382,13 @@ function Shell({ user }: { user: { name: string; email: string } }) {
           />
           <Route
             path="/knowledge"
-            element={<KnowledgePage key={w.id} workspace={w} />}
+            element={
+              w.role === "agent" ? (
+                <Navigate to="/inbox" replace />
+              ) : (
+                <KnowledgePage key={w.id} workspace={w} />
+              )
+            }
           />
           <Route path="/sites" element={<Sites key={w.id} workspace={w} />} />
           <Route
@@ -621,6 +629,7 @@ function ConversationView({
     body: string;
     visibility: "public" | "private";
     images?: ImageAttachment[];
+    ai_run_id?: string;
   }>(() => {
     const raw = sessionStorage.getItem(
       `osc:draft:${w.membership_id}:${w.id}:${id}`,
@@ -645,6 +654,14 @@ function ConversationView({
     ),
     [connection, setConnection] = useState(false),
     [contactOpen, setContactOpen] = useState(false);
+  const [proposalRunId, setProposalRun] = useState<string | undefined>(
+    typeof savedDraft.ai_run_id === "string" &&
+      /^[a-f0-9-]{36}$/i.test(savedDraft.ai_run_id)
+      ? savedDraft.ai_run_id
+      : undefined,
+  );
+  const [sourceChanged, setSourceChanged] = useState(false);
+  const [sourceAcknowledged, setSourceAcknowledged] = useState(false);
   const [peerTyping, setPeerTyping] = useState(false),
     [peerRead, setPeerRead] = useState("0"),
     [peerDelivered, setPeerDelivered] = useState("0");
@@ -657,6 +674,8 @@ function ConversationView({
     visibility: "public" | "private";
     attachment_ids: string[];
     expected_version: number;
+    ai_run_id?: string;
+    ai_source_changed_ack?: boolean;
   };
   const [pending, setPending] = useState<PendingMessage | undefined>(() => {
     try {
@@ -673,6 +692,15 @@ function ConversationView({
     queryFn: () => api<Conversation>(prefix),
     refetchInterval: connection ? false : 5000,
   });
+  const siteAI = useQuery<{
+    autopilot_enabled: boolean;
+    approval_current: boolean;
+  }>({
+    queryKey: ["ai-settings", w.id, conversation.data?.site_id],
+    enabled: Boolean(conversation.data?.site_id),
+    queryFn: () =>
+      api(`/api/v1/workspaces/${w.id}/sites/${conversation.data!.site_id}/ai`),
+  });
   const events = useQuery({
     queryKey: ["events", w.id, id],
     queryFn: async () => {
@@ -686,9 +714,9 @@ function ConversationView({
   useEffect(() => {
     sessionStorage.setItem(
       `osc:draft:${w.membership_id}:${w.id}:${id}`,
-      JSON.stringify({ body, visibility, images }),
+      JSON.stringify({ body, visibility, images, ai_run_id: proposalRunId }),
     );
-  }, [body, visibility, images, w.membership_id, w.id, id]);
+  }, [body, visibility, images, proposalRunId, w.membership_id, w.id, id]);
   useEffect(() => {
     if (!events.data?.items.length) return;
     const last = events.data.items.at(-1).seq;
@@ -782,12 +810,22 @@ function ConversationView({
         visibility,
         attachment_ids: images.map((x) => x.id),
         expected_version: conversation.data!.version,
+        ...(visibility === "public" && proposalRunId
+          ? {
+              ai_run_id: proposalRunId,
+              ...(sourceAcknowledged ? { ai_source_changed_ack: true } : {}),
+            }
+          : {}),
       };
       sessionStorage.setItem(pendingKey, JSON.stringify(payload));
       setPending(payload);
       return post(`${prefix}/messages`, payload);
     },
     onError: (error) => {
+      if (error instanceof ApiError && error.code === "AI_SOURCE_CHANGED") {
+        setSourceChanged(true);
+        setSourceAcknowledged(false);
+      }
       // A transport error leaves an uncertain outcome. Retry with the same UUID and content.
       if (
         error instanceof ApiError &&
@@ -804,6 +842,9 @@ function ConversationView({
       sessionStorage.removeItem(pendingKey);
       setPending(undefined);
       setBody("");
+      setProposalRun(undefined);
+      setSourceChanged(false);
+      setSourceAcknowledged(false);
       setImages([]);
       void post(`${prefix}/typing`, { active: false, visibility }).catch(
         () => {},
@@ -869,6 +910,21 @@ function ConversationView({
             </small>
           </div>
           <div className="header-actions">
+            {conv &&
+              ["open", "pending"].includes(conv.status) &&
+              siteAI.data?.autopilot_enabled &&
+              siteAI.data.approval_current &&
+              conv.handling_mode !== "ai_active" && (
+                <button
+                  type="button"
+                  disabled={command.isPending}
+                  onClick={() =>
+                    command.mutate({ path: "ai/resume", payload: {} })
+                  }
+                >
+                  {t("resumeAutopilot")}
+                </button>
+              )}
             <button
               type="button"
               disabled={!conv || command.isPending}
@@ -911,7 +967,10 @@ function ConversationView({
           error={
             conversation.error ??
             events.error ??
-            send.error ??
+            (send.error instanceof ApiError &&
+            send.error.code === "AI_SOURCE_CHANGED"
+              ? undefined
+              : send.error) ??
             command.error ??
             history.error
           }
@@ -988,6 +1047,9 @@ function ConversationView({
             onApply={(answer) => {
               setBody(answer);
               setVisibility("public");
+              setProposalRun(undefined);
+              setSourceChanged(false);
+              setSourceAcknowledged(false);
             }}
           />
         )}
@@ -996,9 +1058,15 @@ function ConversationView({
           workspaceId={w.id}
           conversationId={id}
           disabled={Boolean(pending) || !conv}
-          onApply={(answer) => {
+          publicMessages={messages.filter(
+            (message) => message.visibility === "public",
+          )}
+          onApply={(answer, targetVisibility, runId) => {
             setBody(answer);
-            setVisibility("public");
+            setVisibility(targetVisibility);
+            setProposalRun(runId);
+            setSourceChanged(false);
+            setSourceAcknowledged(false);
           }}
         />
         <form
@@ -1042,10 +1110,29 @@ function ConversationView({
             }
             disabled={Boolean(pending)}
             value={pending?.body ?? body}
-            onChange={(e) => setBody(e.target.value)}
+            onChange={(e) => {
+              setBody(e.target.value);
+              setSourceAcknowledged(false);
+            }}
             maxLength={16000}
             rows={3}
           />
+          {sourceChanged && visibility === "public" && proposalRunId && (
+            <div role="alert" className="error">
+              <p>{t("aiSourceChanged")}</p>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={sourceAcknowledged}
+                  disabled={Boolean(pending) || send.isPending}
+                  onChange={(event) =>
+                    setSourceAcknowledged(event.target.checked)
+                  }
+                />
+                {t("aiSourceAcknowledge")}
+              </label>
+            </div>
+          )}
           <footer>
             <small>
               {visibility === "private"
@@ -1058,6 +1145,9 @@ function ConversationView({
               disabled={
                 send.isPending ||
                 uploadingImage ||
+                (visibility === "public" &&
+                  sourceChanged &&
+                  !sourceAcknowledged) ||
                 (!pending && !body.trim() && !images.length) ||
                 images.some((x) => x.state !== "ready") ||
                 [...body].length > 8000 ||

@@ -31,6 +31,11 @@ const Message = object({
   expected_version: Type.Optional(Type.Integer({ minimum: 1 })),
 });
 const Create = object({ first_message: Message });
+const StaffMessage = object({
+  ...Message.properties,
+  ai_run_id: Type.Optional(UUID),
+  ai_source_changed_ack: Type.Optional(Type.Boolean()),
+});
 const Status = Type.Union(
   ["open", "pending", "resolved", "spam"].map((x) => Type.Literal(x)),
 );
@@ -190,6 +195,12 @@ export async function registerConversations(
   app.get("/api/v1/widget/conversations/active", async (req) => ({
     conversation: await chat.active(await visitor(req)),
   }));
+  app.post<{ Params: { id: string }; Body: Record<string, never> }>(
+    "/api/v1/widget/conversations/:id/handoff",
+    { schema: { params: WidgetParams, body: object({}) } },
+    async (req) =>
+      chat.handoff(await visitor(req), req.params.id, "VISITOR_REQUEST"),
+  );
   app.post<{ Body: Static<typeof Create> }>(
     "/api/v1/widget/conversations",
     { schema: { body: Create } },
@@ -303,10 +314,10 @@ export async function registerConversations(
   );
   app.post<{
     Params: { workspace_id: string; id: string };
-    Body: Static<typeof Message>;
+    Body: Static<typeof StaffMessage>;
   }>(
     `${prefix}/:id/messages`,
-    { schema: { params: Params, body: Message } },
+    { schema: { params: Params, body: StaffMessage } },
     async (req, reply) =>
       reply
         .code(201)

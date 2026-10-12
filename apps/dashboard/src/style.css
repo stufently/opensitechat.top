@@ -477,6 +477,7 @@ small {
   color: white;
 }
 .conversation-view {
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -528,6 +529,7 @@ small {
   background: #c0a36d;
 }
 .messages {
+  min-height: 180px;
   overflow-y: auto;
   flex: 1;
   padding: 26px;
@@ -580,6 +582,7 @@ small {
   margin-top: 6px;
 }
 .composer {
+  flex-shrink: 0;
   margin: 0 24px 22px;
   border: 1px solid #dde5d8;
   border-radius: 11px;
@@ -934,10 +937,24 @@ small {
   font: inherit;
 }
 .copilot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  flex-shrink: 0;
   padding: 12px 20px;
   border-top: 1px solid var(--line);
 }
+.copilot label {
+  flex: 1 1 150px;
+  min-width: 0;
+}
+.copilot select {
+  min-width: 0;
+}
 .copilot > div {
+  flex-basis: 100%;
+  min-width: 0;
   padding: 12px;
   background: #f4f7f3;
   border-radius: 8px;
@@ -948,6 +965,7 @@ small {
   margin: 0 0 8px;
 }
 .copilot small {
+  flex-basis: 100%;
   display: block;
   color: var(--muted);
   margin-top: 7px;

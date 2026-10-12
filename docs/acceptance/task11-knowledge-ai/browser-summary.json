@@ -1,0 +1,105 @@
+{
+  "source_inventory_sha256": "709147973455b9a4431e654404788512a6eaf26d86de80e6f58ae3a415d1ef51",
+  "stats": {
+    "startTime": "2026-10-12T00:35:25.897Z",
+    "duration": 320397.48,
+    "expected": 66,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  },
+  "synthetic_provider": true,
+  "real_provider_quality_passed": false,
+  "layouts": [
+    {
+      "engine": "chromium",
+      "locale": "en",
+      "viewport_width": 1280,
+      "page_width": 1280,
+      "messages_height": 180,
+      "composer_client_height": 287,
+      "composer_scroll_height": 287,
+      "conversation_client_height": 720,
+      "conversation_scroll_height": 864,
+      "image": {
+        "width": 32,
+        "height": 24
+      }
+    },
+    {
+      "engine": "chromium",
+      "locale": "ru",
+      "viewport_width": 320,
+      "page_width": 320,
+      "messages_height": 180,
+      "composer_client_height": 287,
+      "composer_scroll_height": 287,
+      "conversation_client_height": 782,
+      "conversation_scroll_height": 963,
+      "image": {
+        "width": 32,
+        "height": 24
+      }
+    },
+    {
+      "engine": "firefox",
+      "locale": "en",
+      "viewport_width": 1280,
+      "page_width": 1280,
+      "messages_height": 180,
+      "composer_client_height": 284,
+      "composer_scroll_height": 284,
+      "conversation_client_height": 720,
+      "conversation_scroll_height": 856,
+      "image": {
+        "width": 32,
+        "height": 24
+      }
+    },
+    {
+      "engine": "firefox",
+      "locale": "ru",
+      "viewport_width": 320,
+      "page_width": 320,
+      "messages_height": 180,
+      "composer_client_height": 284,
+      "composer_scroll_height": 284,
+      "conversation_client_height": 782,
+      "conversation_scroll_height": 955,
+      "image": {
+        "width": 32,
+        "height": 24
+      }
+    },
+    {
+      "engine": "webkit",
+      "locale": "en",
+      "viewport_width": 1280,
+      "page_width": 1280,
+      "messages_height": 180,
+      "composer_client_height": 292,
+      "composer_scroll_height": 292,
+      "conversation_client_height": 720,
+      "conversation_scroll_height": 894,
+      "image": {
+        "width": 32,
+        "height": 24
+      }
+    },
+    {
+      "engine": "webkit",
+      "locale": "ru",
+      "viewport_width": 320,
+      "page_width": 320,
+      "messages_height": 180,
+      "composer_client_height": 292,
+      "composer_scroll_height": 292,
+      "conversation_client_height": 782,
+      "conversation_scroll_height": 993,
+      "image": {
+        "width": 32,
+        "height": 24
+      }
+    }
+  ]
+}

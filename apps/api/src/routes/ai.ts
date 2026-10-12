@@ -1,7 +1,11 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { Type } from "@sinclair/typebox";
 import type { Pool } from "pg";
-import { UUID, object } from "../../../../packages/contracts/src/common.js";
+import {
+  UUID,
+  object,
+  requireRole,
+} from "../../../../packages/contracts/src/common.js";
 import { getMember, type AuthInstance } from "../plugins/auth.js";
 import { KnowledgeService } from "../../../../packages/domain/src/knowledge/service.js";
 import {
@@ -9,6 +13,7 @@ import {
   type CredentialInput,
 } from "../../../../packages/domain/src/ai/credentials.js";
 import type { AIService } from "../../../../packages/domain/src/ai/service.js";
+import type { AIRequestOptions } from "../../../../packages/domain/src/ports/ai-provider.js";
 export async function registerAI(
   app: FastifyInstance,
   auth: AuthInstance,
@@ -31,6 +36,11 @@ export async function registerAI(
       req,
       (req.params as { workspace_id: string }).workspace_id,
     );
+  const knowledgeMember = async (req: FastifyRequest) => {
+    const actor = await member(req);
+    requireRole(actor, "admin");
+    return actor;
+  };
   const workspaceParams = object({ workspace_id: UUID });
   const runParams = object({ workspace_id: UUID, id: UUID });
   const funding = Type.Union([
@@ -187,6 +197,136 @@ export async function registerAI(
     },
   );
   const siteParams = object({ workspace_id: UUID, site_id: UUID });
+  type SiteParams = { workspace_id: string; site_id: string };
+  type SuiteParams = SiteParams & { suite_id: string };
+  const suiteParams = object({ ...siteParams.properties, suite_id: UUID });
+  const fingerprint = Type.String({ pattern: "^[a-f0-9]{64}$" });
+  const activationPrefix = `${prefix}/sites/:site_id/ai/activations`;
+  app.post<{
+    Params: SiteParams;
+    Body: { questions: string[]; request_key: string };
+  }>(
+    activationPrefix,
+    {
+      schema: {
+        params: siteParams,
+        body: object({
+          questions: Type.Array(
+            Type.String({ minLength: 1, maxLength: 8000 }),
+            { minItems: 20, maxItems: 20 },
+          ),
+          request_key: UUID,
+        }),
+      },
+    },
+    async (req, reply) =>
+      reply
+        .code(202)
+        .send(
+          await ai.beginActivation(
+            await knowledgeMember(req),
+            req.params.site_id,
+            req.body,
+          ),
+        ),
+  );
+  app.get<{ Params: SuiteParams }>(
+    `${activationPrefix}/:suite_id`,
+    { schema: { params: suiteParams } },
+    async (req) =>
+      ai.activation(
+        await knowledgeMember(req),
+        req.params.site_id,
+        req.params.suite_id,
+      ),
+  );
+  app.post<{
+    Params: SuiteParams & { case_id: string };
+    Body: {
+      label: "grounded" | "correct_handoff" | "bad";
+      answer_sha256: string;
+    };
+  }>(
+    `${activationPrefix}/:suite_id/cases/:case_id/review`,
+    {
+      schema: {
+        params: object({ ...suiteParams.properties, case_id: UUID }),
+        body: object({
+          label: Type.Union([
+            Type.Literal("grounded"),
+            Type.Literal("correct_handoff"),
+            Type.Literal("bad"),
+          ]),
+          answer_sha256: fingerprint,
+        }),
+      },
+    },
+    async (req) =>
+      ai.reviewActivation(
+        await knowledgeMember(req),
+        req.params.site_id,
+        req.params.suite_id,
+        req.params.case_id,
+        req.body,
+      ),
+  );
+  app.post<{
+    Params: SuiteParams;
+    Body: { acknowledge: true; snapshot_sha256: string };
+  }>(
+    `${activationPrefix}/:suite_id/approve`,
+    {
+      schema: {
+        params: suiteParams,
+        body: object({
+          acknowledge: Type.Literal(true),
+          snapshot_sha256: fingerprint,
+        }),
+      },
+    },
+    async (req) =>
+      ai.approveActivation(
+        await knowledgeMember(req),
+        req.params.site_id,
+        req.params.suite_id,
+        req.body,
+      ),
+  );
+  app.put<{
+    Params: SiteParams;
+    Body: { enabled: boolean; expected_version: number };
+  }>(
+    `${prefix}/sites/:site_id/ai/autopilot`,
+    {
+      schema: {
+        params: siteParams,
+        body: object({
+          enabled: Type.Boolean(),
+          expected_version: Type.Integer({ minimum: 1 }),
+        }),
+      },
+    },
+    async (req) =>
+      ai.configureAutopilot(
+        await knowledgeMember(req),
+        req.params.site_id,
+        req.body,
+      ),
+  );
+  app.post<{
+    Params: { workspace_id: string; id: string };
+    Body: { expected_version: number };
+  }>(
+    `${prefix}/conversations/:id/ai/resume`,
+    {
+      schema: {
+        params: runParams,
+        body: object({ expected_version: Type.Integer({ minimum: 1 }) }),
+      },
+    },
+    async (req) =>
+      ai.resume(await member(req), req.params.id, req.body.expected_version),
+  );
   const source = object({
     title: Type.String({ minLength: 1, maxLength: 200 }),
     body: Type.String({ minLength: 1, maxLength: 100000 }),
@@ -196,7 +336,7 @@ export async function registerAI(
     `${prefix}/sites/:site_id/knowledge`,
     { schema: { params: siteParams } },
     async (req) => ({
-      items: await kb.list(await member(req), req.params.site_id),
+      items: await kb.list(await knowledgeMember(req), req.params.site_id),
     }),
   );
   app.get<{ Params: { workspace_id: string; site_id: string; id: string } }>(
@@ -206,7 +346,8 @@ export async function registerAI(
         params: object({ workspace_id: UUID, site_id: UUID, id: UUID }),
       },
     },
-    async (req) => kb.get(await member(req), req.params.site_id, req.params.id),
+    async (req) =>
+      kb.get(await knowledgeMember(req), req.params.site_id, req.params.id),
   );
   app.post<{
     Params: { workspace_id: string; site_id: string };
@@ -273,25 +414,42 @@ export async function registerAI(
   );
   app.post<{
     Params: { workspace_id: string; id: string };
-    Body: { request_key: string };
+    Body: { request_key: string } & AIRequestOptions;
   }>(
     `${prefix}/conversations/:id/copilot`,
     {
       schema: {
         params: object({ workspace_id: UUID, id: UUID }),
-        body: object({ request_key: UUID }),
+        body: object({
+          request_key: UUID,
+          purpose: Type.Optional(
+            Type.Union([
+              Type.Literal("draft"),
+              Type.Literal("rephrase"),
+              Type.Literal("translate"),
+              Type.Literal("summary"),
+            ]),
+          ),
+          message_id: Type.Optional(UUID),
+          target_locale: Type.Optional(
+            Type.Union([Type.Literal("en"), Type.Literal("ru")]),
+          ),
+        }),
       },
     },
     async (req, reply) =>
-      reply
-        .code(202)
-        .send(
-          await ai.request(
-            await member(req),
-            req.params.id,
-            req.body.request_key,
-          ),
+      reply.code(202).send(
+        await ai.request(
+          await member(req),
+          req.params.id,
+          req.body.request_key,
+          {
+            purpose: req.body.purpose,
+            message_id: req.body.message_id,
+            target_locale: req.body.target_locale,
+          },
         ),
+      ),
   );
   app.get<{ Params: { workspace_id: string; id: string } }>(
     `${prefix}/ai/runs/:id`,

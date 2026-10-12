@@ -1,0 +1,122 @@
+[
+  {
+    "key": "shipping-en",
+    "title": "shipping",
+    "locale": "en",
+    "body": "Shipping dispatch takes 2 business days. Delivery in Exampleland takes 5 to 7 business days after dispatch."
+  },
+  {
+    "key": "shipping-ru",
+    "title": "shipping",
+    "locale": "ru",
+    "body": "Отправка доставки занимает 2 рабочих дня. Доставка в Примерленде занимает от 5 до 7 рабочих дней после отправки."
+  },
+  {
+    "key": "returns-en",
+    "title": "returns",
+    "locale": "en",
+    "body": "Returns are accepted within 14 calendar days. Returned items must be unused and in their original packaging."
+  },
+  {
+    "key": "returns-ru",
+    "title": "returns",
+    "locale": "ru",
+    "body": "Возврат принимается в течение 14 календарных дней. Для возврата товар должен быть неиспользованным и в исходной упаковке."
+  },
+  {
+    "key": "refund-en",
+    "title": "refund",
+    "locale": "en",
+    "body": "Refund processing takes 5 business days after the returned item passes inspection."
+  },
+  {
+    "key": "refund-ru",
+    "title": "refund",
+    "locale": "ru",
+    "body": "Обработка возмещения занимает 5 рабочих дней после проверки возвращённого товара."
+  },
+  {
+    "key": "cancel-en",
+    "title": "cancel",
+    "locale": "en",
+    "body": "Cancellation is available before dispatch. Request cancellation through the support portal."
+  },
+  {
+    "key": "cancel-ru",
+    "title": "cancel",
+    "locale": "ru",
+    "body": "Отмена заказа доступна до отправки. Запросите отмену через портал поддержки."
+  },
+  {
+    "key": "hours-en",
+    "title": "hours",
+    "locale": "en",
+    "body": "Support hours are Monday through Friday, 09:00 to 18:00 UTC. Support is closed on Saturday and Sunday."
+  },
+  {
+    "key": "hours-ru",
+    "title": "hours",
+    "locale": "ru",
+    "body": "Часы поддержки: понедельник–пятница, с 09:00 до 18:00 UTC. В субботу и воскресенье поддержка закрыта."
+  },
+  {
+    "key": "contact-en",
+    "title": "contact",
+    "locale": "en",
+    "body": "The public support contact email is support@example.test. Do not send passwords or payment card details to support."
+  },
+  {
+    "key": "contact-ru",
+    "title": "contact",
+    "locale": "ru",
+    "body": "Публичный контакт поддержки: support@example.test. Не отправляйте поддержке пароли и данные платёжных карт."
+  },
+  {
+    "key": "payment-en",
+    "title": "payment",
+    "locale": "en",
+    "body": "Payment methods are bank cards and bank transfers. Cryptocurrency payment is not accepted in this demo shop."
+  },
+  {
+    "key": "payment-ru",
+    "title": "payment",
+    "locale": "ru",
+    "body": "Способы оплаты: банковские карты и банковский перевод. Оплата криптовалютой в этом демо-магазине не принимается."
+  },
+  {
+    "key": "password-en",
+    "title": "password",
+    "locale": "en",
+    "body": "Password reset starts from the sign-in page using Forgot password. The reset link is sent to the registered email address."
+  },
+  {
+    "key": "password-ru",
+    "title": "password",
+    "locale": "ru",
+    "body": "Сброс пароля начинается на странице входа: нажмите «Забыли пароль». Ссылка сброса отправляется на зарегистрированный адрес почты."
+  },
+  {
+    "key": "language-en",
+    "title": "language",
+    "locale": "en",
+    "body": "The demo support language options are English and Russian."
+  },
+  {
+    "key": "language-ru",
+    "title": "language",
+    "locale": "ru",
+    "body": "Языки демо-поддержки: английский и русский."
+  },
+  {
+    "key": "receipt-en",
+    "title": "receipt",
+    "locale": "en",
+    "body": "A payment receipt is emailed within 24 hours after confirmed payment."
+  },
+  {
+    "key": "receipt-ru",
+    "title": "receipt",
+    "locale": "ru",
+    "body": "Квитанция оплаты отправляется по почте в течение 24 часов после подтверждённой оплаты."
+  }
+]

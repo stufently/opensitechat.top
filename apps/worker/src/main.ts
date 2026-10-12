@@ -8,6 +8,9 @@ import { createStorage } from "../../api/src/storage.js";
 import { startAttachmentWorker } from "./handlers/attachments.js";
 import { startNotificationWorker } from "./handlers/notifications.js";
 import { createNotificationPort } from "../../../packages/adapters/src/notifications.js";
+import { startKnowledgeImportWorker } from "./handlers/knowledge.js";
+import { ImportsService } from "../../../packages/domain/src/knowledge/imports.js";
+import { createKnowledgeFetchPort } from "../../../packages/adapters/src/network/safe-https.js";
 import {
   readOperationsState,
   operationsBlocked,
@@ -20,6 +23,7 @@ let pool: Pool | undefined, tenant: Pool | undefined;
 let dispatcher: OutboxDispatcher | undefined;
 let attachments: ReturnType<typeof startAttachmentWorker> | undefined;
 let notifications: ReturnType<typeof startNotificationWorker> | undefined;
+let knowledge: ReturnType<typeof startKnowledgeImportWorker> | undefined;
 let service: NotificationService | undefined;
 let timer: ReturnType<typeof setInterval> | undefined;
 let cleanupPromise: Promise<void> | undefined;
@@ -31,6 +35,7 @@ async function cleanup() {
     await Promise.all([
       attachments?.stop(),
       notifications ? notifications.stop() : service?.stop(),
+      knowledge?.stop(),
     ]);
     await Promise.all([pool?.end(), tenant?.end()]);
   })();
@@ -94,6 +99,10 @@ async function start() {
   if (stopping) return;
   attachments = startAttachmentWorker(tenant, pool, createStorage(config));
   notifications = startNotificationWorker(tenant, pool, port, config, service);
+  knowledge = startKnowledgeImportWorker(
+    pool,
+    new ImportsService(tenant, createKnowledgeFetchPort()),
+  );
   let busy = false;
   timer = setInterval(async () => {
     if (busy || stopping) return;

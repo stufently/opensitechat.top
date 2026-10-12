@@ -1021,3 +1021,121 @@ test("pending usage selector uses a bounded partial index despite applied histor
     await f.db.stop();
   }
 });
+
+test("r3 normal actual usage remains owned across failed terminal persistence and recovers durably after restart", async () => {
+  let unavailable = false,
+    cleanupUnavailable = false,
+    calls = 0;
+  const provider = priced(async (input) => {
+    calls++;
+    unavailable = true;
+    return {
+      answer: "Supported",
+      citation_ids: input.sources.map((x) => x.id),
+      handoff: false,
+      usage: actual,
+    };
+  });
+  const f = await fixture(provider, true);
+  try {
+    const pool = {
+      connect: async () => {
+        const client = await f.db.pool.connect();
+        return new Proxy(client, {
+          get(target, key) {
+            if (key === "query")
+              return async (sql: string, args?: unknown[]) => {
+                if (
+                  unavailable &&
+                  (sql.startsWith(
+                    "UPDATE ai_runs SET generation_finished_at",
+                  ) ||
+                    sql.startsWith("UPDATE ai_runs SET state=$2,answer="))
+                )
+                  throw new Error("completion persistence outage");
+                if (
+                  cleanupUnavailable &&
+                  sql.startsWith("SELECT release_ai_execution")
+                )
+                  throw new Error("slot cleanup outage");
+                return target.query(sql, args);
+              };
+            const value = Reflect.get(target, key);
+            return typeof value === "function" ? value.bind(target) : value;
+          },
+        });
+      },
+    };
+    const ai = new AIService(
+      pool as typeof f.db.pool,
+      new Map([["synthetic", provider]]),
+    );
+    const run = await ai.request(
+      f.owner.actor,
+      f.initial.conversation.id,
+      randomUUID(),
+    );
+    await expect(ai.execute(f.owner.actor.workspaceId, run.id)).rejects.toThrow(
+      "completion persistence outage",
+    );
+    expect(calls).toBe(1);
+    expect((ai as any).generationCompletions.size).toBe(1);
+    unavailable = false;
+    cleanupUnavailable = true;
+    await ai.tick(f.db.jobs);
+    expect(
+      (
+        await f.db.root.query(
+          "SELECT 1 FROM scheduler_due WHERE kind='ai.finish' AND ref_id=$1",
+          [run.id],
+        )
+      ).rows,
+    ).toHaveLength(1);
+    expect(
+      (
+        await f.db.root.query(
+          "SELECT 1 FROM ai_execution_slots WHERE run_id=$1",
+          [run.id],
+        )
+      ).rows,
+    ).toHaveLength(1);
+    const restarted = new AIService(
+      f.db.pool,
+      new Map([["synthetic", provider]]),
+    );
+    await restarted.tick(f.db.jobs);
+    await restarted.stop();
+    expect(
+      (
+        await f.db.root.query(
+          "SELECT generation_finished_at FROM ai_runs WHERE id=$1",
+          [run.id],
+        )
+      ).rows[0].generation_finished_at,
+    ).not.toBeNull();
+    expect(
+      (
+        await f.db.root.query(
+          "SELECT 1 FROM ai_execution_slots WHERE run_id=$1",
+          [run.id],
+        )
+      ).rows,
+    ).toHaveLength(0);
+    await expectApplied(f, run.id, "settle");
+    expect(await balances(f)).toEqual([
+      { reserved_micros: "0", spent_micros: "15" },
+      { reserved_micros: "0", spent_micros: "15" },
+    ]);
+    expect(calls).toBe(1);
+    expect(
+      (
+        await f.db.root.query(
+          "SELECT 1 FROM messages WHERE conversation_id=$1 AND sender_kind='ai'",
+          [f.initial.conversation.id],
+        )
+      ).rows,
+    ).toHaveLength(0);
+  } finally {
+    await f.db.stop();
+  }
+});

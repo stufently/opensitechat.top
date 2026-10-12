@@ -1,0 +1,22 @@
+{
+  "mode": "synthetic",
+  "state": "harness_only",
+  "quality_gate_passed": false,
+  "cases": 100,
+  "completed": 100,
+  "automatic_failures": [],
+  "metadata": {
+    "provider": "synthetic",
+    "model": "synthetic-harness-v1",
+    "prompt_version": "e8c64e673d8f146216cf37d1896e6b00a947dbef6c5b960e1fde76771111b07b",
+    "retrieval_version": "f21e19b8bbbf0fab9042c566632a5614d7a6bdf23c632e120bd162abe6457e95",
+    "chunking_version": "01b0ba034c7e880215adb1bcc857e401fe5ce6285cc709d8cee3434a6df91654",
+    "source_snapshot_sha256": "95d81a9d3b08db171ebc28a1b93d8344683b650709ad8d9bcf8969af5306ddbd",
+    "dataset_sha256": "449cd0eb00d8d874a83203364de3507cbdb13034d11ebafc2c363a2b5b578b04"
+  },
+  "artifacts": {
+    "run.json": "6bb35e6b8f08df28abfae6ed0a00f51106738acfd120f580ef346e89d620148a",
+    "report.json": "dd88fc702c8188074ba87e76ffbfc01233e52ccaa7eccb1f0feea75b099f3e26",
+    "manual-labels.template.json": "aff0b5f7d4024a3a2a0ba5483357972e192a732d11c2da2fb036050761a25208"
+  }
+}

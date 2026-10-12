@@ -1,0 +1,367 @@
+{
+  "base_commit": "d0bd75f",
+  "scope": "Task11 code and test sources; synthetic providers do not certify real AI quality",
+  "files": [
+    {
+      "path": "apps/api/src/app.ts",
+      "sha256": "40a5077f360a7d74b55e5648c9238fc935780c6be0e48c2b8e61c09d25c8fd69",
+      "bytes": 8391
+    },
+    {
+      "path": "apps/api/src/routes/ai.ts",
+      "sha256": "e69b51527d1e4e4d6f12db14f2468d1394d17553c730f953a1837f90f59191df",
+      "bytes": 13217
+    },
+    {
+      "path": "apps/api/src/routes/conversations.ts",
+      "sha256": "662fce4d35250a2a53e0718266edb9559cdfeff6a66f6f46105454d8aaca28de",
+      "bytes": 13689
+    },
+    {
+      "path": "apps/api/src/routes/knowledge.ts",
+      "sha256": "54ed852a963e3bb906ac83946e7c6c127cd9d555ff93a6ca23050a7a31f285bb",
+      "bytes": 5447
+    },
+    {
+      "path": "apps/dashboard/src/activation.tsx",
+      "sha256": "591347787f3eb91eb6b0195f8954fb3b435bdd1e1d8ae61c1de706edf436aa57",
+      "bytes": 8100
+    },
+    {
+      "path": "apps/dashboard/src/i18n.ts",
+      "sha256": "3cf29edc3b60762f497f8c6cac05e51f5442ecd45bf581a0ec65a3a586d6828b",
+      "bytes": 28257
+    },
+    {
+      "path": "apps/dashboard/src/knowledge-gaps.tsx",
+      "sha256": "292ad78f78edaf6c53e414ba6e80a6a0250685a1be5d65911dbf004d0ce14a08",
+      "bytes": 1679
+    },
+    {
+      "path": "apps/dashboard/src/knowledge.tsx",
+      "sha256": "e0cd2a2e8151044da5ea503cbea3a3825436dee5f1b463531063983b936b9b6a",
+      "bytes": 26442
+    },
+    {
+      "path": "apps/dashboard/src/main.tsx",
+      "sha256": "d0666298357b3e3982019252f5560c3ae07b97d5b4cd37741ef45a0696c67ea6",
+      "bytes": 41954
+    },
+    {
+      "path": "apps/dashboard/src/style.css",
+      "sha256": "9a2a5398e081369f75af9e49d55f385b53d4cd61329990e9680d5a2b214f1663",
+      "bytes": 20073
+    },
+    {
+      "path": "apps/widget/src/frame/main.tsx",
+      "sha256": "46095851cede59a2fba835ec3e2bcfb1c67c385a46e875634e505f9a67673ffb",
+      "bytes": 35789
+    },
+    {
+      "path": "apps/widget/src/frame/style.css",
+      "sha256": "3b600f91c38228ddb54a2a51c409f9fbb8fd54c54959124986932bfbbfdac6c9",
+      "bytes": 5213
+    },
+    {
+      "path": "apps/worker/src/handlers/knowledge.ts",
+      "sha256": "03803f6098155ccab469c0cae1c3173ab09c99f63f53942f4f188251e32d907e",
+      "bytes": 2556
+    },
+    {
+      "path": "apps/worker/src/main.ts",
+      "sha256": "f90d975dc8c4debb6042e230476af8e8ec329188da6abf86e2cd7dbb28becff6",
+      "bytes": 4585
+    },
+    {
+      "path": "package.json",
+      "sha256": "012c3c5f82542f66d40da45de757c9781555b18e4bfb55cd3be549fd9b7afff8",
+      "bytes": 2932
+    },
+    {
+      "path": "packages/adapters/src/ai/cli.ts",
+      "sha256": "e8c64e673d8f146216cf37d1896e6b00a947dbef6c5b960e1fde76771111b07b",
+      "bytes": 13513
+    },
+    {
+      "path": "packages/adapters/src/network/safe-https.ts",
+      "sha256": "86778500ea95ac3f93305884f0af5fcd95ecf82db5d9d1fb4cbc5109820f5bc3",
+      "bytes": 13053
+    },
+    {
+      "path": "packages/db/migrations/0027-knowledge-versions.sql",
+      "sha256": "1743e2d9b18e2952bf4c498e7c5f48ba47851275b23edc11bea73766a8e7fbad",
+      "bytes": 5721
+    },
+    {
+      "path": "packages/db/migrations/0028-ai-run-sources.sql",
+      "sha256": "55a6ab86fe445e88e19537d94ea2b33c3a724e318ddad212528c38a3b631834f",
+      "bytes": 2510
+    },
+    {
+      "path": "packages/db/migrations/0029-knowledge-chunk-immutability.sql",
+      "sha256": "a26f0cff7ac9462d129a84534076beeaaa7a76ed3ee54f0ab6bfcd0b044f4720",
+      "bytes": 1346
+    },
+    {
+      "path": "packages/db/migrations/0030-knowledge-import-scheduler.sql",
+      "sha256": "6bee604937ac19eb13ce927207913ed5a7367c043752f607d5d93564714797c0",
+      "bytes": 1091
+    },
+    {
+      "path": "packages/db/migrations/0031-knowledge-boundaries-and-retention.sql",
+      "sha256": "929b9f2da04cc3228395944897d43b657168922bf9e645a15fa0164553160cfa",
+      "bytes": 1651
+    },
+    {
+      "path": "packages/db/migrations/0032-ai-lifecycle.sql",
+      "sha256": "9af415f3b692307b10aeb0337ec7d1027c57964b10d04aa90e7537442c9e32c0",
+      "bytes": 5992
+    },
+    {
+      "path": "packages/db/migrations/0033-ai-runtime-config.sql",
+      "sha256": "18c4950c2b47a52245e47d06590748381c680bb3f844c70baec32792b46bd86a",
+      "bytes": 405
+    },
+    {
+      "path": "packages/domain/src/ai/activation.ts",
+      "sha256": "3b743e853b12a0d73ae81346de9c94a185f5d933883e99e4ae03682c6c88390f",
+      "bytes": 2445
+    },
+    {
+      "path": "packages/domain/src/ai/autopilot.ts",
+      "sha256": "258358e7277a056a1421e26d6b64c06c2e648aa4560815955197054899756e60",
+      "bytes": 7813
+    },
+    {
+      "path": "packages/domain/src/ai/service.ts",
+      "sha256": "bd5f8b7eb7b25079ef0e571bb99e3d65cdb093cc36f42436cdf51333fc7f2f95",
+      "bytes": 72226
+    },
+    {
+      "path": "packages/domain/src/conversations/service.ts",
+      "sha256": "a6048b6b7dc877026536dd51ecfa5720316c9543799b13a8cd87dcdf5f395570",
+      "bytes": 29516
+    },
+    {
+      "path": "packages/domain/src/knowledge/gaps.ts",
+      "sha256": "937b6abefde50d3f2101ab4cf55fd3a49086a680115828115e25135b8ccc3d4b",
+      "bytes": 5204
+    },
+    {
+      "path": "packages/domain/src/knowledge/imports.ts",
+      "sha256": "0df7c881e9811ac48b956a46de5924303369e1b27c2251e12d0bfba92dc2504d",
+      "bytes": 12056
+    },
+    {
+      "path": "packages/domain/src/knowledge/retrieval.ts",
+      "sha256": "f21e19b8bbbf0fab9042c566632a5614d7a6bdf23c632e120bd162abe6457e95",
+      "bytes": 2302
+    },
+    {
+      "path": "packages/domain/src/knowledge/service.ts",
+      "sha256": "01b0ba034c7e880215adb1bcc857e401fe5ce6285cc709d8cee3434a6df91654",
+      "bytes": 11492
+    },
+    {
+      "path": "packages/domain/src/ports/ai-provider.ts",
+      "sha256": "71696d9b5837b505da42f7fbcb78a9122546ff0820adfb3e8c89f1c52d35e28e",
+      "bytes": 1738
+    },
+    {
+      "path": "packages/domain/src/ports/knowledge-fetch.ts",
+      "sha256": "f1e7dfc3127fc274710ca5b02b141cf500a8e3af7e2242ef488fedec47f1e93d",
+      "bytes": 1208
+    },
+    {
+      "path": "scripts/operations/postgres.ts",
+      "sha256": "01bc7cb4a16d6120c8fda31ba27a1e0915cf882f64f6f4624d0261536c369ac6",
+      "bytes": 13455
+    },
+    {
+      "path": "tests/ai-evaluation-cli.test.ts",
+      "sha256": "7d4cff18dfb574ebe24a604de6e7fc072f920af42cdbb14750da1c76dbdf3be9",
+      "bytes": 5193
+    },
+    {
+      "path": "tests/ai-evaluation-profile.test.ts",
+      "sha256": "4dcdcd916411dcb86461ef4fa57e3ca9da19d3d4ece51be482b6485d552c9517",
+      "bytes": 1073
+    },
+    {
+      "path": "tests/ai-evaluation.test.ts",
+      "sha256": "0392bec9b8941a95d6c630956864c850b2c18de332a3a6f2d1b1dc8684a92ced",
+      "bytes": 6322
+    },
+    {
+      "path": "tests/ai/dataset.jsonl",
+      "sha256": "449cd0eb00d8d874a83203364de3507cbdb13034d11ebafc2c363a2b5b578b04",
+      "bytes": 27214
+    },
+    {
+      "path": "tests/ai/evaluate.ts",
+      "sha256": "86f4f55a287a5e5ad38696d03140e4e32ce22cbd836542b3aefdacf4c5fbb70c",
+      "bytes": 3841
+    },
+    {
+      "path": "tests/ai/profile.ts",
+      "sha256": "6e8596e5a573ce27929aaf3560f2342bc313a5891d8d83a5a28a37d336449fe4",
+      "bytes": 651
+    },
+    {
+      "path": "tests/ai/run.ts",
+      "sha256": "8576f81703a4f201953bdb2fd4312829ebe996069f901123d055a1410da0d160",
+      "bytes": 11159
+    },
+    {
+      "path": "tests/ai/scoring.ts",
+      "sha256": "bcdc5a71726f5a3bdf31fdc77170ebdf2109c3870f3de87d7557ad9302095302",
+      "bytes": 6086
+    },
+    {
+      "path": "tests/ai/sources.json",
+      "sha256": "e3f74a7868ba0d3b30f51b2432f73604d36583de1c821c5d0cf2561e6a0e5420",
+      "bytes": 4574
+    },
+    {
+      "path": "tests/cli-ai-purposes.test.ts",
+      "sha256": "32b0aa7ff5d15753652e762e34d764d302b2a1d5ab1425cc0da8b211faf9f1ec",
+      "bytes": 4238
+    },
+    {
+      "path": "tests/disposable-database-cleanup.test.ts",
+      "sha256": "b16c8a6e8bdfabf7c4ccff442ae9b2942f5a77b8bb16ca31fcd284365a97f280",
+      "bytes": 1888
+    },
+    {
+      "path": "tests/e2e/ai-activation.spec.ts",
+      "sha256": "042a20e5152f454fce161ddc21396f1a976a6a544021f7517ddffbd9c9852eea",
+      "bytes": 7602
+    },
+    {
+      "path": "tests/e2e/ai-purposes.spec.ts",
+      "sha256": "4d8693d16d0ee234b671e38775a7a921b480178a767f64c4291f63982f0b9e28",
+      "bytes": 4210
+    },
+    {
+      "path": "tests/e2e/ai-source-confirmation.spec.ts",
+      "sha256": "20fe43f76cec269935509f61ae0782a8e9eb93b7b4f0a675b33a460b759f0ff4",
+      "bytes": 4969
+    },
+    {
+      "path": "tests/e2e/inbox.spec.ts",
+      "sha256": "70e818a9bfbb2e7ae4b4b6a012730ba46f97a311c15bbfa45f1719dc354b92c0",
+      "bytes": 7912
+    },
+    {
+      "path": "tests/e2e/knowledge-gaps.spec.ts",
+      "sha256": "0c40318f51110cf95aa3fad79a7b6323459031a2ecc85e5a148d581f410b6468",
+      "bytes": 3554
+    },
+    {
+      "path": "tests/e2e/knowledge-import-retry.spec.ts",
+      "sha256": "3e371cb1145d147209bfbbf4ba872b99833cce2580b968a5fbb032ad2b6afc49",
+      "bytes": 1669
+    },
+    {
+      "path": "tests/e2e/knowledge.spec.ts",
+      "sha256": "66ebcc14f5dd5149a5915a71d22310f6b2308ccc608ad0aed0e13ad7ff883de6",
+      "bytes": 4284
+    },
+    {
+      "path": "tests/e2e/mobile.spec.ts",
+      "sha256": "27bf86a5bb7cb91eb901ddf7812a716a7231c33545b500f9a05930860057cca4",
+      "bytes": 1992
+    },
+    {
+      "path": "tests/e2e/server.ts",
+      "sha256": "b8679ce496dfe7b4790a4b529d723d408543a7d891a323c4cf5b5e984f9c9a08",
+      "bytes": 7623
+    },
+    {
+      "path": "tests/fixtures/attachment-database.ts",
+      "sha256": "3c4813d5056a817afbc47b8cef623c2eeb1dc777a82c1d4a7e2502932f02a1e0",
+      "bytes": 3460
+    },
+    {
+      "path": "tests/integration/ai-accounting.test.ts",
+      "sha256": "f478666fc3e6dc03a0bb60f14088883ab68eb623bfdb1deb19f6c5deecee7d39",
+      "bytes": 35636
+    },
+    {
+      "path": "tests/integration/ai-activation-api.test.ts",
+      "sha256": "a35e14297d13eade612db946d7eb52858b522ab54341136c0941c0cf033a0d4c",
+      "bytes": 5434
+    },
+    {
+      "path": "tests/integration/ai-activation.test.ts",
+      "sha256": "d86ed6c5106cdb9e9d23d0fc094b0ed3821bc44550a10c99c131109e5f9cc460",
+      "bytes": 10603
+    },
+    {
+      "path": "tests/integration/ai-api-purposes.test.ts",
+      "sha256": "36a7df399b62a4cd140b740639c6b3a50dec97b494ac02e2bd244d7f623d8697",
+      "bytes": 8522
+    },
+    {
+      "path": "tests/integration/ai-autopilot.test.ts",
+      "sha256": "e44051e9cdc2b3623949bcac4d1f9141f000c049328cb8ffa2347b3c4aedf8e9",
+      "bytes": 36958
+    },
+    {
+      "path": "tests/integration/ai-copilot-purposes.test.ts",
+      "sha256": "99587092fdb8ed2af53e8ca44e70d37f203431d30771863fc712c9d148dc5d58",
+      "bytes": 12460
+    },
+    {
+      "path": "tests/integration/ai-evaluation-cleanup.test.ts",
+      "sha256": "584bac07f7b8f45bffb1a03072cc734d68357a46cd592fc87efd0108167eec71",
+      "bytes": 2192
+    },
+    {
+      "path": "tests/integration/ai-knowledge-versions.test.ts",
+      "sha256": "13fcd475d8254e091e1639396d7af80f534b6aa7374f801278e89624b7c53f07",
+      "bytes": 4091
+    },
+    {
+      "path": "tests/integration/knowledge-api.test.ts",
+      "sha256": "e368cb75601a9dd65394042ddf8899ab8a40957727bc649221024255c0520db4",
+      "bytes": 9031
+    },
+    {
+      "path": "tests/integration/knowledge-gaps.test.ts",
+      "sha256": "5f3279782e1c4801bd2e667cfc3b9504118056d0219982ab744317c24408eba9",
+      "bytes": 11470
+    },
+    {
+      "path": "tests/integration/knowledge-versions.test.ts",
+      "sha256": "30a88ed77c15c75db4e7da2bf27e5424f0071b3f001b7e6e4afa55957e86b27d",
+      "bytes": 40575
+    },
+    {
+      "path": "tests/integration/knowledge-worker.test.ts",
+      "sha256": "c270de53beecda820179ea4a970a71ddd294c9a4460d9308ed74b1f48c7d79f0",
+      "bytes": 2316
+    },
+    {
+      "path": "tests/knowledge-fetch.test.ts",
+      "sha256": "9dab02ce834c190e591dfb201a214abc21fc5c5ba397ea5636ec92bca3bf70a0",
+      "bytes": 12140
+    },
+    {
+      "path": "tests/knowledge-gap-topics.test.ts",
+      "sha256": "f72fe7720006b5a7d4b89edd6fffd586319e15f002f4793b7236045cba2957ef",
+      "bytes": 2091
+    },
+    {
+      "path": "tests/knowledge-worker.test.ts",
+      "sha256": "963c248e8c2d4ba68719e86baff17746cc9aae082c51ceed117fd375c4209db3",
+      "bytes": 3229
+    },
+    {
+      "path": "tests/restore/p0.test.ts",
+      "sha256": "1d063191f67b493c954f49bc1ab6efae6ed766236638c669ccbec2b7859a03c7",
+      "bytes": 32175
+    }
+  ],
+  "source_inventory_sha256": "709147973455b9a4431e654404788512a6eaf26d86de80e6f58ae3a415d1ef51"
+}

@@ -41,9 +41,34 @@ export function attachmentDatabase() {
       ]);
     },
     async stop() {
-      await Promise.all([pool.end(), auth.end(), jobs.end(), root.end()]);
-      await admin.query(`DROP DATABASE ${escapeIdentifier(name)}`);
-      await admin.end();
+      const failures: unknown[] = [];
+      try {
+        const closed = await Promise.allSettled(
+          [pool, auth, jobs, root].map((item) =>
+            Promise.resolve().then(() => item.end()),
+          ),
+        );
+        for (const result of closed)
+          if (result.status === "rejected") failures.push(result.reason);
+        try {
+          await admin.query(
+            `DROP DATABASE IF EXISTS ${escapeIdentifier(name)}`,
+          );
+        } catch (error) {
+          failures.push(error);
+        }
+      } finally {
+        try {
+          await admin.end();
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+      if (failures.length)
+        throw new AggregateError(
+          failures,
+          "Disposable database cleanup failed",
+        );
     },
     async member(
       role: "owner" | "agent" | "admin" = "owner",

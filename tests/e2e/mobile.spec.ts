@@ -32,9 +32,11 @@ test("Russian mobile dashboard keeps navigation and published knowledge usable",
     await expect(
       page.getByText("Support hours", { exact: true }),
     ).toBeVisible();
-    await page
+    const supportHours = page.getByRole("article").filter({
+      has: page.getByRole("heading", { name: "Support hours", exact: true }),
+    });
+    await supportHours
       .getByRole("button", { name: "Редактировать", exact: true })
-      .first()
       .click();
     await expect(
       page.getByRole("textbox", { name: "Содержание", exact: true }),

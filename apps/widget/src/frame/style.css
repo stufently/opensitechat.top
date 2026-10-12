@@ -108,6 +108,33 @@ button {
   flex-direction: column;
   gap: 16px;
 }
+.ai-mode {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 16px;
+  background: #eff6eb;
+  border-bottom: 1px solid #e0e7dc;
+  font-size: 12px;
+}
+.ai-mode > span,
+.ai-mode > small {
+  display: block;
+}
+.ai-mode button {
+  border: 1px solid #cbd9c5;
+  border-radius: 6px;
+  padding: 5px 9px;
+  background: white;
+  color: #294139;
+}
+.ai-mode button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
 .greeting {
   font-size: 12px;
   color: #7f9579;

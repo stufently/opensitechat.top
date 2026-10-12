@@ -18,6 +18,7 @@
     "test": "bash scripts/private-runtime.sh vitest run",
     "test:integration": "bash scripts/private-runtime.sh vitest run tests/integration",
     "test:e2e": "bash scripts/private-runtime.sh playwright test",
+    "test:ai": "bash scripts/private-runtime.sh tsx tests/ai/evaluate.ts",
     "test:load": "bash scripts/private-runtime.sh bash scripts/test-load.sh",
     "test:db": "bash scripts/private-runtime.sh bash scripts/test-db.sh",
     "test:restore": "bash scripts/private-runtime.sh vitest run tests/restore",

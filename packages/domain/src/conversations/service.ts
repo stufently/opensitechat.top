@@ -12,6 +12,11 @@ import {
 import { enqueueEvent } from "../../../adapters/src/queue/outbox.js";
 import { assertVisitor } from "../identity/visitor.js";
 import { memberTx } from "../workspaces/service.js";
+import {
+  queueVisitorAutopilot,
+  cancelQueuedAutopilot,
+  handoffAutopilot,
+} from "../ai/autopilot.js";
 import { attachReadyImages } from "./attachments.js";
 
 export type MessageInput = {
@@ -20,6 +25,8 @@ export type MessageInput = {
   attachment_ids: string[];
   visibility?: "public" | "private";
   expected_version?: number;
+  ai_run_id?: string;
+  ai_source_changed_ack?: boolean;
 };
 export type ReceiptInput = {
   delivered_seq?: string;
@@ -38,6 +45,8 @@ const messageHash = (input: MessageInput) =>
     body: input.body,
     attachment_ids: input.attachment_ids.toSorted(),
     visibility: input.visibility ?? "public",
+    ai_run_id: input.ai_run_id ?? null,
+    ai_source_changed_ack: input.ai_source_changed_ack ?? false,
   });
 const internalKeys = new Set([
   "seq",
@@ -49,6 +58,8 @@ const internalKeys = new Set([
   "handling_version",
   "last_ai_answered_trigger_seq",
   "originating_membership_id",
+  "ai_run_id",
+  "ai_clarification_count",
 ]);
 function visitorProjection<T>(value: T): T {
   if (Array.isArray(value)) return value.map(visitorProjection) as T;
@@ -175,13 +186,49 @@ export class ConversationsService {
       throw new DomainError(422, "INVALID_MESSAGE");
     if (actor.kind === "visitor" && input.visibility === "private")
       throw new DomainError(403, "FORBIDDEN");
+    if (
+      (input.ai_run_id !== undefined ||
+        input.ai_source_changed_ack !== undefined) &&
+      (actor.kind !== "member" || input.visibility === "private")
+    )
+      throw new DomainError(403, "FORBIDDEN");
+    if (input.ai_run_id) {
+      const run = (
+        await tx.query(
+          "SELECT r.* FROM ai_runs r JOIN memberships m ON m.id=r.requested_by AND m.state='active' JOIN site_ai_settings s ON s.site_id=r.site_id AND s.provider=r.provider WHERE r.id=$1 AND r.conversation_id=$2 AND r.execution_kind='copilot' AND r.state='succeeded' AND r.handling_version=$3",
+          [input.ai_run_id, row.id, row.handling_version],
+        )
+      ).rows[0];
+      if (!run) throw new DomainError(404, "NOT_FOUND");
+      const drift = (
+        await tx.query(
+          "SELECT 1 FROM ai_run_sources p LEFT JOIN knowledge_sources s ON s.id=p.source_id WHERE p.run_id=$1 AND (s.id IS NULL OR NOT s.published OR s.state<>'ready' OR s.current_version_id IS DISTINCT FROM p.source_version_id) LIMIT 1",
+          [run.id],
+        )
+      ).rows.length;
+      if (drift && input.ai_source_changed_ack !== true)
+        throw new DomainError(409, "AI_SOURCE_CHANGED");
+    }
+    if (
+      actor.kind === "member" &&
+      input.visibility !== "private" &&
+      row.handling_mode === "ai_active"
+    ) {
+      row = (
+        await tx.query(
+          "UPDATE conversations SET handling_mode='human_active',assignee_id=$2,handling_version=handling_version+1 WHERE id=$1 RETURNING *",
+          [row.id, actor.membershipId],
+        )
+      ).rows[0];
+      await cancelQueuedAutopilot(tx, row.id);
+    }
     const visibility = input.visibility ?? "public",
       id = randomUUID();
     const publicSeq =
       visibility === "public" ? String(BigInt(row.last_public_seq) + 1n) : null;
     const message = (
       await tx.query(
-        "INSERT INTO messages(id,workspace_id,site_id,conversation_id,seq,public_seq,sender_kind,sender_id,visibility,body,client_message_id)VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)RETURNING *",
+        "INSERT INTO messages(id,workspace_id,site_id,conversation_id,seq,public_seq,sender_kind,sender_id,visibility,body,client_message_id,ai_run_id)VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)RETURNING *",
         [
           id,
           tx.workspaceId,
@@ -194,6 +241,7 @@ export class ConversationsService {
           visibility,
           input.body,
           input.client_message_id,
+          input.ai_run_id ?? null,
         ],
       )
     ).rows[0];
@@ -223,12 +271,19 @@ export class ConversationsService {
       { message },
       visibility === "public",
     );
-    const updated = (
+    let updated = (
       await tx.query(
         "UPDATE conversations SET version=version+1,handling_version=handling_version+$2 WHERE id=$1 RETURNING *",
         [row.id, actor.kind === "visitor" ? 1 : 0],
       )
     ).rows[0];
+    if (actor.kind === "visitor")
+      updated = await queueVisitorAutopilot(
+        tx,
+        updated,
+        message.seq,
+        Number(message.seq) === 1,
+      );
     return { message, conversation: updated, event: result.event };
   }
 
@@ -660,6 +715,25 @@ export class ConversationsService {
       return { peer: result.peer as boolean };
     });
   }
+  async handoff(
+    actor: Actor,
+    id: string,
+    reason: string,
+    expectedVersion?: number,
+  ) {
+    if (typeof reason !== "string" || !reason.trim() || reason.length > 200)
+      throw new DomainError(422, "INVALID_HANDOFF_REASON");
+    return this.transaction(
+      actor,
+      async (tx, current) => {
+        const row = await this.conversation(tx, current, id, true);
+        if (current.kind === "member" && row.handling_mode !== "human_queue")
+          this.version(row, expectedVersion);
+        return handoffAutopilot(tx, id, reason);
+      },
+      true,
+    );
+  }
   async assign(
     actor: Member,
     id: string,
@@ -699,6 +773,7 @@ export class ConversationsService {
             [id, targetId, targetId ? "human_active" : "human_queue"],
           )
         ).rows[0];
+        await cancelQueuedAutopilot(tx, id);
         return (
           await this.event(
             tx,
@@ -744,6 +819,7 @@ export class ConversationsService {
             [id, status],
           )
         ).rows[0];
+        await cancelQueuedAutopilot(tx, id);
         return (
           await this.event(
             tx,

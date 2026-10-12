@@ -11,9 +11,11 @@ import {
 } from "../../../db/src/tenant-transaction.js";
 import { memberTx, audit } from "../workspaces/service.js";
 import { ensureAISettings } from "../knowledge/service.js";
+import { retrieve, utf8Prefix } from "../knowledge/retrieval.js";
 import {
   AIProviderError,
   type AIProvider,
+  type AIRequestOptions,
   type GenerateInput,
   type GeneratedReply,
 } from "../ports/ai-provider.js";
@@ -25,6 +27,18 @@ import {
   type ActualUsage,
 } from "./pricing.js";
 import type { AIProviderMetadata } from "../ports/ai-provider.js";
+import {
+  digest,
+  pinnedIdentity,
+  activationSnapshot,
+  approvalCurrent,
+  runtimeConfig,
+} from "./activation.js";
+import {
+  handoffAutopilot,
+  publishAutopilot,
+  lifecycleEvent,
+} from "./autopilot.js";
 type AccountingIntent =
   | { kind: "settle"; payload: ActualUsage }
   | { kind: "release"; payload: { proof: "NOT_STARTED" } }
@@ -38,14 +52,28 @@ type AccountingIntent =
           | "USAGE_BOUND_EXCEEDED";
       };
     };
+type GenerationCompletion = {
+  workspaceId: string;
+  id: string;
+  lease: string;
+  intent?: AccountingIntent;
+  persisted: boolean;
+  busy: boolean;
+};
 export class AIService {
   private budget = new UsageBudgetService();
   private lateSettlements = new Set<Promise<void>>();
+  private generationCompletions = new Map<string, GenerationCompletion>();
   private pending = new Map<string, Promise<void>>();
   private controllers = new Set<AbortController>();
+  private activeCalls = new Map<
+    string,
+    { workspaceId: string; controller: AbortController }
+  >();
   private stopping = false;
   async tick(jobs: Pool) {
     if (this.stopping) return;
+    await this.reconcileGenerationCompletions(jobs);
     const accounting = (
       await jobs.query("SELECT * FROM due_ai_usage_intents(100)")
     ).rows;
@@ -63,20 +91,38 @@ export class AIService {
       due.filter((x) => x.kind === "ai.watchdog").map((x) => x.workspace_id),
     ))
       await this.expire(workspace);
-    for (const item of due) {
-      if (this.stopping || this.pending.size >= 8) break;
-      if (item.kind !== "ai.run" || this.pending.has(item.ref_id)) continue;
+    const activation = (
+      await jobs.query("SELECT * FROM due_ai_lifecycle('ai.activation',100)")
+    ).rows;
+    for (const item of activation) {
+      if (this.stopping || this.pending.size >= 4) break;
+      const key = `activation:${item.workspace_id}`;
+      if (this.pending.has(key)) continue;
+      const promise = this.advanceActivation(item.workspace_id)
+        .catch(() => {})
+        .finally(() => this.pending.delete(key));
+      this.pending.set(key, promise);
+    }
+    const runs = (
+      await jobs.query("SELECT * FROM due_ai_lifecycle('ai.run',100)")
+    ).rows;
+    for (const item of runs) {
+      if (this.stopping || this.pending.size >= 4) break;
+      if (this.pending.has(item.ref_id)) continue;
       const promise = this.execute(item.workspace_id, item.ref_id)
         .catch(() => {})
         .finally(() => this.pending.delete(item.ref_id));
       this.pending.set(item.ref_id, promise);
     }
   }
+
   async stop() {
     this.stopping = true;
     for (const controller of this.controllers) controller.abort();
     await Promise.all(this.pending.values());
     await Promise.all(this.lateSettlements);
+    for (const completion of this.generationCompletions.values())
+      await this.flushGenerationCompletion(completion);
   }
 
   constructor(
@@ -124,6 +170,426 @@ export class AIService {
       usageLookup: false,
     };
   }
+  private async currentApproval(tx: TenantTx, config: any) {
+    return approvalCurrent(
+      tx,
+      config,
+      pinnedIdentity(this.provider(tx.workspaceId, config.provider)),
+    );
+  }
+  async beginActivation(
+    actor: Member,
+    siteId: string,
+    input: { questions: string[]; request_key: string },
+  ) {
+    const q = input.questions;
+    if (
+      !Array.isArray(q) ||
+      q.length !== 20 ||
+      q.some(
+        (x) => typeof x !== "string" || !x.trim() || [...x].length > 8000,
+      ) ||
+      new Set(q.map((x) => x.trim().replace(/\s+/g, " ").toLowerCase()))
+        .size !== 20
+    )
+      throw new DomainError(422, "INVALID_ACTIVATION_QUESTIONS");
+    return memberTx(
+      this.pool,
+      actor,
+      async (tx, a) => {
+        requireRole(a, "admin");
+        await ensureAISettings(tx, siteId);
+        const config = (
+          await tx.query(
+            "SELECT * FROM site_ai_settings WHERE site_id=$1 FOR UPDATE",
+            [siteId],
+          )
+        ).rows[0];
+        const identity = pinnedIdentity(
+          this.provider(tx.workspaceId, config.provider),
+        );
+        if (!identity) throw new DomainError(409, "AI_IDENTITY_UNPINNED");
+        const inputHash = digest(q),
+          old = (
+            await tx.query(
+              "SELECT * FROM ai_activation_suites WHERE site_id=$1 AND requested_by=$2 AND request_key=$3",
+              [siteId, a.membershipId, input.request_key],
+            )
+          ).rows[0];
+        if (old) {
+          if (old.input_sha256 !== inputHash)
+            throw new DomainError(409, "IDEMPOTENCY_CONFLICT");
+          return old;
+        }
+        const snapshot = await activationSnapshot(tx, siteId, identity);
+        const suite = (
+          await tx.query(
+            "INSERT INTO ai_activation_suites(workspace_id,site_id,requested_by,request_key,input_sha256,snapshot_sha256,identity) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *",
+            [
+              tx.workspaceId,
+              siteId,
+              a.membershipId,
+              input.request_key,
+              inputHash,
+              snapshot,
+              identity,
+            ],
+          )
+        ).rows[0];
+        for (const [ordinal, question] of q.entries())
+          await tx.query(
+            "INSERT INTO ai_activation_cases(workspace_id,site_id,suite_id,ordinal,question) VALUES($1,$2,$3,$4,$5)",
+            [tx.workspaceId, siteId, suite.id, ordinal, question],
+          );
+        await tx.query(
+          "INSERT INTO scheduler_due(workspace_id,kind,ref_id,due_at) VALUES($1,'ai.activation',$2,now())",
+          [tx.workspaceId, suite.id],
+        );
+        return suite;
+      },
+      true,
+    );
+  }
+  private async activationView(tx: TenantTx, siteId: string, suiteId: string) {
+    const suite = (
+      await tx.query(
+        "SELECT * FROM ai_activation_suites WHERE id=$1 AND site_id=$2",
+        [suiteId, siteId],
+      )
+    ).rows[0];
+    if (!suite) throw new DomainError(404, "NOT_FOUND");
+    const config = (
+      await tx.query("SELECT * FROM site_ai_settings WHERE site_id=$1", [
+        siteId,
+      ])
+    ).rows[0];
+    const current =
+      suite.snapshot_sha256 ===
+      (await activationSnapshot(
+        tx,
+        siteId,
+        pinnedIdentity(this.provider(tx.workspaceId, config.provider)),
+      ));
+    const cases = (
+      await tx.query(
+        "SELECT c.id,c.question,c.run_id,c.state,r.answer,r.citation_ids,r.handoff,c.answer_sha256,c.label,r.started_at,r.error_code FROM ai_activation_cases c LEFT JOIN ai_runs r ON r.id=c.run_id WHERE c.suite_id=$1 ORDER BY c.ordinal",
+        [suiteId],
+      )
+    ).rows;
+    const can_approve =
+      current &&
+      cases.length === 20 &&
+      cases.every(
+        (c) =>
+          c.state === "succeeded" &&
+          c.started_at &&
+          c.answer_sha256 &&
+          ((c.label === "grounded" &&
+            !c.handoff &&
+            c.citation_ids.length > 0) ||
+            (c.label === "correct_handoff" && c.handoff)),
+      );
+    return {
+      id: suite.id,
+      identity: suite.identity,
+      state: suite.state,
+      snapshot_sha256: suite.snapshot_sha256,
+      cases,
+      can_approve,
+    };
+  }
+  async activation(actor: Member, siteId: string, suiteId: string) {
+    return memberTx(this.pool, actor, async (tx, a) => {
+      requireRole(a, "admin");
+      return this.activationView(tx, siteId, suiteId);
+    });
+  }
+  async reviewActivation(
+    actor: Member,
+    siteId: string,
+    suiteId: string,
+    caseId: string,
+    input: {
+      label: "grounded" | "correct_handoff" | "bad";
+      answer_sha256: string;
+    },
+  ) {
+    return memberTx(
+      this.pool,
+      actor,
+      async (tx, a) => {
+        requireRole(a, "admin");
+        const view = await this.activationView(tx, siteId, suiteId);
+        const item = view.cases.find((c) => c.id === caseId);
+        if (!item) throw new DomainError(404, "NOT_FOUND");
+        if (
+          !["grounded", "correct_handoff", "bad"].includes(input.label) ||
+          item.state !== "succeeded" ||
+          !item.answer_sha256 ||
+          item.answer_sha256 !== input.answer_sha256
+        )
+          throw new DomainError(409, "AI_REVIEW_CHANGED");
+        const config = (
+          await tx.query("SELECT * FROM site_ai_settings WHERE site_id=$1", [
+            siteId,
+          ])
+        ).rows[0];
+        if (
+          view.snapshot_sha256 !==
+          (await activationSnapshot(
+            tx,
+            siteId,
+            pinnedIdentity(this.provider(tx.workspaceId, config.provider)),
+          ))
+        )
+          throw new DomainError(409, "AI_ACTIVATION_STALE");
+        if (
+          (input.label === "grounded" && item.handoff) ||
+          (input.label === "correct_handoff" && !item.handoff)
+        )
+          throw new DomainError(422, "INVALID_ACTIVATION_LABEL");
+        await tx.query(
+          "UPDATE ai_activation_cases SET label=$2,reviewed_by=$3,reviewed_at=now() WHERE id=$1",
+          [caseId, input.label, a.membershipId],
+        );
+        return { ...item, label: input.label };
+      },
+      true,
+    );
+  }
+  async approveActivation(
+    actor: Member,
+    siteId: string,
+    suiteId: string,
+    input: { acknowledge: true; snapshot_sha256: string },
+  ) {
+    return memberTx(
+      this.pool,
+      actor,
+      async (tx, a) => {
+        requireRole(a, "admin");
+        const view = await this.activationView(tx, siteId, suiteId);
+        if (
+          input.acknowledge !== true ||
+          input.snapshot_sha256 !== view.snapshot_sha256
+        )
+          throw new DomainError(409, "AI_ACTIVATION_STALE");
+        if (!view.can_approve)
+          throw new DomainError(409, "AI_ACTIVATION_INCOMPLETE");
+        const suite = (
+          await tx.query(
+            "UPDATE ai_activation_suites SET state='approved' WHERE id=$1 RETURNING *",
+            [suiteId],
+          )
+        ).rows[0];
+        const settings = (
+          await tx.query(
+            "UPDATE site_ai_settings SET approved_suite_id=$2,approved_snapshot_sha256=$3,approved_identity=$4,approved_by=$5,approved_knowledge_version=knowledge_version,autopilot_version=autopilot_version+1 WHERE site_id=$1 RETURNING *",
+            [
+              siteId,
+              suiteId,
+              suite.snapshot_sha256,
+              suite.identity,
+              a.membershipId,
+            ],
+          )
+        ).rows[0];
+        return { ...settings, approval_current: true };
+      },
+      true,
+    );
+  }
+  async configureAutopilot(
+    actor: Member,
+    siteId: string,
+    input: { enabled: boolean; expected_version: number },
+  ) {
+    return memberTx(
+      this.pool,
+      actor,
+      async (tx, a) => {
+        requireRole(a, "admin");
+        await ensureAISettings(tx, siteId);
+        const settings = (
+          await tx.query(
+            "SELECT * FROM site_ai_settings WHERE site_id=$1 FOR UPDATE",
+            [siteId],
+          )
+        ).rows[0];
+        if (typeof input.enabled !== "boolean")
+          throw new DomainError(422, "INVALID_AI_OPTIONS");
+        if (settings.autopilot_version !== input.expected_version)
+          throw new DomainError(409, "VERSION_CONFLICT");
+        const current = await this.currentApproval(tx, settings);
+        if (input.enabled && !current)
+          throw new DomainError(409, "AI_ACTIVATION_REQUIRED");
+        return {
+          ...(
+            await tx.query(
+              "UPDATE site_ai_settings SET autopilot_enabled=$2,autopilot_version=autopilot_version+1 WHERE site_id=$1 RETURNING *",
+              [siteId, input.enabled],
+            )
+          ).rows[0],
+          approval_current: current,
+        };
+      },
+      true,
+    );
+  }
+  async resume(actor: Member, conversationId: string, expectedVersion: number) {
+    return memberTx(
+      this.pool,
+      actor,
+      async (tx) => {
+        const c = (
+          await tx.query("SELECT * FROM conversations WHERE id=$1 FOR UPDATE", [
+            conversationId,
+          ])
+        ).rows[0];
+        if (!c) throw new DomainError(404, "NOT_FOUND");
+        if (c.version !== expectedVersion)
+          throw new DomainError(409, "VERSION_CONFLICT");
+        const settings = (
+          await tx.query("SELECT * FROM site_ai_settings WHERE site_id=$1", [
+            c.site_id,
+          ])
+        ).rows[0];
+        if (
+          !settings?.autopilot_enabled ||
+          !(await this.currentApproval(tx, settings))
+        )
+          throw new DomainError(409, "AI_ACTIVATION_REQUIRED");
+        if (!["open", "pending"].includes(c.status))
+          throw new DomainError(409, "CONVERSATION_CLOSED");
+        const eligible = (
+          await tx.query(
+            "SELECT 1 FROM visitors v JOIN sites s ON s.id=v.site_id WHERE v.id=$1 AND v.deleted_at IS NULL AND v.blocked_at IS NULL AND s.state='active'",
+            [c.visitor_id],
+          )
+        ).rows.length;
+        if (!eligible) throw new DomainError(404, "NOT_FOUND");
+        const resumed = (
+          await tx.query(
+            "UPDATE conversations SET handling_mode='ai_active',assignee_id=NULL,handling_version=handling_version+1,version=version+1,ai_clarification_count=0 WHERE id=$1 RETURNING *",
+            [c.id],
+          )
+        ).rows[0];
+        return lifecycleEvent(tx, resumed, "conversation.ai_resumed", {
+          handling_mode: "ai_active",
+        });
+      },
+      true,
+    );
+  }
+  async advanceActivation(workspaceId: string) {
+    const id = await withTenant(this.pool, workspaceId, async (tx) => {
+      await tx.query("SELECT id FROM workspaces WHERE id=$1 FOR UPDATE", [
+        workspaceId,
+      ]);
+      const existing = (
+        await tx.query(
+          "SELECT id FROM ai_runs WHERE execution_kind='activation' AND state IN('queued','reserving','running') LIMIT 1",
+        )
+      ).rows[0];
+      if (existing) return existing.id;
+      const item = (
+        await tx.query(
+          "SELECT c.*,s.requested_by,s.snapshot_sha256,s.identity FROM ai_activation_cases c JOIN ai_activation_suites s ON s.id=c.suite_id WHERE c.state='pending' AND s.state='running' ORDER BY s.created_at,c.ordinal LIMIT 1 FOR UPDATE OF c",
+        )
+      ).rows[0];
+      if (!item) return;
+      const config = (
+        await tx.query("SELECT * FROM site_ai_settings WHERE site_id=$1", [
+          item.site_id,
+        ])
+      ).rows[0];
+      const member = (
+        await tx.query("SELECT state,role FROM memberships WHERE id=$1", [
+          item.requested_by,
+        ])
+      ).rows[0];
+      if (
+        member?.state !== "active" ||
+        !["admin", "owner"].includes(member.role) ||
+        item.snapshot_sha256 !==
+          (await activationSnapshot(
+            tx,
+            item.site_id,
+            pinnedIdentity(this.provider(workspaceId, config.provider)),
+          ))
+      ) {
+        await tx.query(
+          "UPDATE ai_activation_suites SET state='failed' WHERE id=$1",
+          [item.suite_id],
+        );
+        await tx.query(
+          "DELETE FROM scheduler_due WHERE kind='ai.activation' AND ref_id=$1",
+          [item.suite_id],
+        );
+        return;
+      }
+      const run = (
+        await tx.query(
+          "INSERT INTO ai_runs(workspace_id,site_id,conversation_id,requested_by,request_key,provider,trigger_seq,handling_version,knowledge_version,execution_kind,activation_question,activation_snapshot_sha256,provider_identity) VALUES($1,$2,NULL,$3,$4,$5,0,0,$6,'activation',$7,$8,$9) RETURNING *",
+          [
+            workspaceId,
+            item.site_id,
+            item.requested_by,
+            item.id,
+            config.provider,
+            config.knowledge_version,
+            item.question,
+            item.snapshot_sha256,
+            item.identity,
+          ],
+        )
+      ).rows[0];
+      await tx.query(
+        "UPDATE ai_activation_cases SET run_id=$2,state='queued' WHERE id=$1",
+        [item.id, run.id],
+      );
+      await tx.query(
+        "INSERT INTO scheduler_due(workspace_id,kind,ref_id,due_at) VALUES($1,'ai.run',$2,now()),($1,'ai.watchdog',$2,$3)",
+        [workspaceId, run.id, run.deadline_at],
+      );
+      return run.id;
+    });
+    if (id) await this.execute(workspaceId, id);
+    await withTenant(this.pool, workspaceId, (tx) => this.finishActivation(tx));
+  }
+  private async finishActivation(tx: TenantTx) {
+    const rows = (
+      await tx.query(
+        "SELECT c.id,r.* FROM ai_activation_cases c JOIN ai_runs r ON r.id=c.run_id WHERE c.state='queued' AND r.state NOT IN('queued','reserving','running')",
+      )
+    ).rows;
+    for (const r of rows) {
+      const sha =
+        r.state === "succeeded"
+          ? digest({
+              answer: r.answer,
+              citation_ids: r.citation_ids,
+              handoff: r.handoff,
+              snapshot: r.activation_snapshot_sha256,
+            })
+          : null;
+      await tx.query(
+        "UPDATE ai_activation_cases SET state=$2,answer_sha256=$3 WHERE run_id=$1",
+        [r.id, r.state === "succeeded" ? "succeeded" : "failed", sha],
+      );
+    }
+    const suites = (
+      await tx.query(
+        "UPDATE ai_activation_suites s SET state=CASE WHEN EXISTS(SELECT 1 FROM ai_activation_cases c WHERE c.suite_id=s.id AND c.state='failed') THEN 'failed' ELSE 'completed' END WHERE s.state='running' AND NOT EXISTS(SELECT 1 FROM ai_activation_cases c WHERE c.suite_id=s.id AND c.state IN('pending','queued')) RETURNING id",
+      )
+    ).rows;
+    for (const s of suites)
+      await tx.query(
+        "DELETE FROM scheduler_due WHERE kind='ai.activation' AND ref_id=$1",
+        [s.id],
+      );
+  }
+
   async configure(
     actor: Member,
     siteId: string,
@@ -145,7 +611,7 @@ export class AIService {
         await ensureAISettings(tx, siteId);
         const row = (
           await tx.query(
-            "UPDATE site_ai_settings SET provider=$2,enabled=$3,call_limit=$4 WHERE site_id=$1 RETURNING *",
+            "UPDATE site_ai_settings SET provider=$2,enabled=$3,call_limit=$4,approved_snapshot_sha256=CASE WHEN provider IS DISTINCT FROM $2 OR call_limit IS DISTINCT FROM $4 THEN NULL ELSE approved_snapshot_sha256 END,autopilot_version=autopilot_version+1 WHERE site_id=$1 RETURNING *",
             [siteId, input.provider, input.enabled, input.call_limit],
           )
         ).rows[0];
@@ -158,7 +624,13 @@ export class AIService {
   async settings(actor: Member, siteId: string) {
     return memberTx(this.pool, actor, async (tx) => {
       await ensureAISettings(tx, siteId);
+      const gate = (
+        await tx.query("SELECT * FROM site_ai_settings WHERE site_id=$1", [
+          siteId,
+        ])
+      ).rows[0];
       return {
+        approval_current: await this.currentApproval(tx, gate),
         ...(
           await tx.query("SELECT * FROM site_ai_settings WHERE site_id=$1", [
             siteId,
@@ -303,7 +775,13 @@ export class AIService {
       true,
     );
   }
-  async request(actor: Member, conversationId: string, key: string) {
+  async request(
+    actor: Member,
+    conversationId: string,
+    key: string,
+    options?: AIRequestOptions,
+  ) {
+    const selection = this.requestOptions(options);
     return memberTx(
       this.pool,
       actor,
@@ -314,7 +792,15 @@ export class AIService {
             [conversationId, a.membershipId, key],
           )
         ).rows[0];
-        if (existing) return this.projection(existing);
+        if (existing) {
+          if (
+            existing.purpose !== selection.purpose ||
+            existing.selected_message_id !== (selection.message_id ?? null) ||
+            existing.target_locale !== (selection.target_locale ?? null)
+          )
+            throw new DomainError(409, "IDEMPOTENCY_CONFLICT");
+          return this.visibleRun(tx, existing);
+        }
         // Discover identifiers before locks; workspace lock serializes admission and policy changes.
         let conv = (
           await tx.query("SELECT * FROM conversations WHERE id=$1", [
@@ -392,7 +878,7 @@ export class AIService {
         if (
           (
             await tx.query(
-              "SELECT 1 FROM ai_runs WHERE conversation_id=$1 AND state IN('queued','running')",
+              "SELECT 1 FROM ai_runs WHERE conversation_id=$1 AND state IN('queued','reserving','running')",
               [conversationId],
             )
           ).rows.length
@@ -402,7 +888,7 @@ export class AIService {
           Number(
             (
               await tx.query(
-                "SELECT count(*)FROM ai_runs WHERE conversation_id=$1 AND created_at>now()-interval'10 minutes'",
+                "SELECT count(*)FROM ai_runs WHERE conversation_id=$1 AND started_at>now()-interval'10 minutes'",
                 [conversationId],
               )
             ).rows[0].count,
@@ -427,9 +913,19 @@ export class AIService {
           )
         ).rows[0].seq;
         if (!trigger) throw new DomainError(409, "NO_VISITOR_QUESTION");
+        const selected = selection.message_id
+          ? (
+              await tx.query(
+                "SELECT body FROM messages WHERE conversation_id=$1 AND id=$2 AND visibility='public'",
+                [conv.id, selection.message_id],
+              )
+            ).rows[0]
+          : undefined;
+        if (selection.message_id && !selected)
+          throw new DomainError(404, "NOT_FOUND");
         const run = (
           await tx.query(
-            "INSERT INTO ai_runs(workspace_id,site_id,conversation_id,request_key,requested_by,provider,trigger_seq,handling_version,knowledge_version)VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)RETURNING *",
+            "INSERT INTO ai_runs(workspace_id,site_id,conversation_id,request_key,requested_by,provider,trigger_seq,handling_version,knowledge_version,purpose,selected_message_id,selected_text,target_locale,history_seq)VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)RETURNING *",
             [
               tx.workspaceId,
               conv.site_id,
@@ -440,6 +936,11 @@ export class AIService {
               trigger,
               conv.handling_version,
               config.knowledge_version,
+              selection.purpose,
+              selection.message_id ?? null,
+              selected?.body ?? null,
+              selection.target_locale ?? null,
+              String(BigInt(conv.next_seq) - 1n),
             ],
           )
         ).rows[0];
@@ -468,13 +969,55 @@ export class AIService {
           "INSERT INTO scheduler_due(workspace_id,kind,ref_id,due_at)VALUES($1,'ai.run',$2,now()),($1,'ai.watchdog',$2,$3)",
           [tx.workspaceId, run.id, run.deadline_at],
         );
+        await tx.query("UPDATE ai_runs SET provider_identity=$2 WHERE id=$1", [
+          run.id,
+          pinnedIdentity(provider),
+        ]);
         return this.projection(run);
       },
       true,
     );
   }
+  private requestOptions(
+    options: AIRequestOptions | undefined,
+  ): AIRequestOptions & { purpose: NonNullable<AIRequestOptions["purpose"]> } {
+    if (
+      options !== undefined &&
+      (!options ||
+        typeof options !== "object" ||
+        Array.isArray(options) ||
+        Object.keys(options).some(
+          (key) => !["purpose", "message_id", "target_locale"].includes(key),
+        ))
+    )
+      throw new DomainError(422, "INVALID_AI_OPTIONS");
+    const purpose = options?.purpose === undefined ? "draft" : options.purpose;
+    const message_id = options?.message_id;
+    const target_locale = options?.target_locale;
+    const transform = purpose === "rephrase" || purpose === "translate";
+    if (
+      !(["draft", "rephrase", "translate", "summary"] as string[]).includes(
+        purpose,
+      ) ||
+      (transform
+        ? typeof message_id !== "string" ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            message_id,
+          )
+        : message_id !== undefined) ||
+      (purpose === "translate"
+        ? !["en", "ru"].includes(target_locale ?? "")
+        : target_locale !== undefined)
+    )
+      throw new DomainError(422, "INVALID_AI_OPTIONS");
+    return {
+      purpose,
+      ...(message_id ? { message_id: message_id.toLowerCase() } : {}),
+      ...(target_locale ? { target_locale } : {}),
+    };
+  }
   private projection(row: any) {
-    const { lease_token, effect_lease, ...publicRow } = row;
+    const { lease_token, effect_lease, selected_text, ...publicRow } = row;
     return publicRow;
   }
   async get(actor: Member, id: string) {
@@ -485,16 +1028,30 @@ export class AIService {
           [id],
         )
       ).rows[0];
-      if (!row) throw new DomainError(404, "NOT_FOUND");
-      if (row.state === "succeeded" && !(await this.lock(tx, row)))
-        return this.projection({
-          ...row,
-          state: "suppressed",
-          answer: null,
-          citation_ids: [],
-        });
-      return this.projection(row);
+      if (!row || row.execution_kind === "activation")
+        throw new DomainError(404, "NOT_FOUND");
+      return this.visibleRun(tx, row);
     });
+  }
+  private async visibleRun(tx: TenantTx, row: any) {
+    if (row.state === "succeeded" && !(await this.lock(tx, row)))
+      return this.projection({
+        ...row,
+        state: "suppressed",
+        answer: null,
+        citation_ids: [],
+        citations: [],
+      });
+    const citations =
+      row.state === "succeeded"
+        ? (
+            await tx.query(
+              "SELECT chunk_id,source_id,source_version_id,source_version,title FROM ai_run_sources WHERE run_id=$1 AND chunk_id=ANY($2::uuid[]) ORDER BY ordinal",
+              [row.id, row.citation_ids],
+            )
+          ).rows
+        : [];
+    return this.projection({ ...row, citations });
   }
   private async lock(tx: TenantTx, run: any) {
     const workspace = (
@@ -519,6 +1076,26 @@ export class AIService {
         [run.site_id],
       )
     ).rows[0];
+    if (run.execution_kind === "activation") {
+      const identity = pinnedIdentity(
+        this.provider(tx.workspaceId, run.provider),
+      );
+      const admin = (
+        await tx.query("SELECT role FROM memberships WHERE id=$1", [
+          run.requested_by,
+        ])
+      ).rows[0];
+      return (
+        workspace?.lifecycle === "active" &&
+        site?.state === "active" &&
+        requester?.state === "active" &&
+        ["admin", "owner"].includes(admin?.role) &&
+        settings &&
+        settings.provider === run.provider &&
+        run.activation_snapshot_sha256 ===
+          (await activationSnapshot(tx, run.site_id, identity))
+      );
+    }
     const discovered = (
       await tx.query("SELECT visitor_id FROM conversations WHERE id=$1", [
         run.conversation_id,
@@ -543,8 +1120,48 @@ export class AIService {
         [run.conversation_id],
       )
     ).rows[0].seq;
+    let knowledgeValid = true;
+    if (
+      run.purpose === "draft" &&
+      settings?.knowledge_version !== run.knowledge_version
+    ) {
+      if (["queued", "reserving"].includes(run.state)) knowledgeValid = false;
+      else {
+        const provenance = (
+          await tx.query(
+            `SELECT count(*)::int AS total,count(*) FILTER(WHERE s.published AND s.state='ready' AND s.current_version_id=p.source_version_id AND v.state='ready')::int AS valid
+           FROM ai_run_sources p
+           LEFT JOIN knowledge_sources s ON s.workspace_id=p.workspace_id AND s.site_id=p.site_id AND s.id=p.source_id
+           LEFT JOIN knowledge_source_versions v ON v.workspace_id=p.workspace_id AND v.site_id=p.site_id AND v.source_id=p.source_id AND v.id=p.source_version_id
+           WHERE p.run_id=$1`,
+            [run.id],
+          )
+        ).rows[0];
+        knowledgeValid =
+          provenance.total > 0 && provenance.total === provenance.valid;
+      }
+    }
+    let lifecycleValid =
+      !run.provider_identity ||
+      digest(run.provider_identity) ===
+        digest(pinnedIdentity(this.provider(tx.workspaceId, run.provider)));
+    if (run.execution_kind === "autopilot") {
+      lifecycleValid =
+        conv?.handling_mode === "ai_active" &&
+        settings?.autopilot_enabled &&
+        run.runtime_config &&
+        digest(run.runtime_config) ===
+          digest(await runtimeConfig(tx, run.site_id)) &&
+        settings.approved_snapshot_sha256 === run.activation_snapshot_sha256 &&
+        digest(run.provider_identity) ===
+          digest(pinnedIdentity(this.provider(tx.workspaceId, run.provider)));
+      if (["queued", "reserving"].includes(run.state))
+        lifecycleValid =
+          lifecycleValid && (await this.currentApproval(tx, settings));
+    }
     return Boolean(
-      conv &&
+      lifecycleValid &&
+        conv &&
         visitor &&
         workspace?.lifecycle === "active" &&
         site?.state === "active" &&
@@ -552,9 +1169,9 @@ export class AIService {
         !visitor.deleted_at &&
         !visitor.blocked_at &&
         ["open", "pending"].includes(conv.status) &&
-        settings?.enabled &&
+        (run.execution_kind === "autopilot" || settings?.enabled) &&
         settings.provider === run.provider &&
-        settings.knowledge_version === run.knowledge_version &&
+        knowledgeValid &&
         conv.handling_version === run.handling_version &&
         String(trigger) === String(run.trigger_seq),
     );
@@ -599,11 +1216,17 @@ export class AIService {
       else if (intent.kind === "release")
         await this.budget.releaseUsage(ctx, id, intent.payload.proof);
       else await this.budget.markUsageUnknown(ctx, id, intent.payload.reason);
-      if (intent.kind === "settle" || intent.kind === "release")
-        await tx.query(
-          "UPDATE ai_call_ledger SET state=$2 WHERE run_id=$1 AND state IN('reserved','unknown')",
-          [id, intent.kind === "settle" ? "used" : "released"],
-        );
+      await tx.query(
+        "UPDATE ai_call_ledger SET state=$2 WHERE run_id=$1 AND state IN('reserved','unknown')",
+        [
+          id,
+          intent.kind === "settle"
+            ? "used"
+            : intent.kind === "release"
+              ? "released"
+              : "unknown",
+        ],
+      );
       await tx.query(
         "UPDATE ai_usage_intents SET state='applied',applied_at=now()WHERE run_id=$1",
         [id],
@@ -648,40 +1271,314 @@ export class AIService {
       },
     };
   }
-  private async recordLateUsage(
+  private async deferGenerationCompletion(
     workspaceId: string,
     id: string,
     lease: string,
-    price: PriceSnapshot | undefined,
-    result: GeneratedReply,
+    intent: AccountingIntent,
   ) {
-    const intent = this.intent(price, result, undefined);
-    if (intent.kind !== "settle") return;
-    await withTenant(this.pool, workspaceId, async (tx) => {
-      await tx.query("SELECT id FROM workspaces WHERE id=$1 FOR UPDATE", [
-        workspaceId,
-      ]);
-      const run = (
-        await tx.query(
-          "SELECT id FROM ai_runs WHERE id=$1 AND effect_lease=$2 FOR UPDATE",
-          [id, lease],
-        )
-      ).rows[0];
-      if (!run) return;
-      await this.usageIntent(tx, id, intent);
-    });
-    await this.reconcileUsage(workspaceId, id);
+    const completion: GenerationCompletion = {
+      workspaceId,
+      id,
+      lease,
+      intent,
+      persisted: false,
+      busy: false,
+    };
+    this.generationCompletions.set(id, completion);
+    await this.flushGenerationCompletion(completion);
   }
+  private async flushGenerationCompletion(completion: GenerationCompletion) {
+    if (completion.busy) return;
+    completion.busy = true;
+    try {
+      if (!completion.persisted) {
+        const stored = await withTenant(
+          this.pool,
+          completion.workspaceId,
+          async (tx) => {
+            await tx.query("SELECT id FROM workspaces WHERE id=$1 FOR UPDATE", [
+              completion.workspaceId,
+            ]);
+            const run = (
+              await tx.query(
+                "SELECT id FROM ai_runs WHERE id=$1 AND effect_lease=$2 FOR UPDATE",
+                [completion.id, completion.lease],
+              )
+            ).rows[0];
+            if (!run) return false;
+            await tx.query(
+              "UPDATE ai_runs SET generation_finished_at=COALESCE(generation_finished_at,now()) WHERE id=$1",
+              [completion.id],
+            );
+            if (completion.intent)
+              await this.usageIntent(tx, completion.id, completion.intent);
+            await tx.query(
+              "INSERT INTO scheduler_due(workspace_id,kind,ref_id,due_at) VALUES($1,'ai.finish',$2,now()) ON CONFLICT(workspace_id,kind,ref_id) DO NOTHING",
+              [completion.workspaceId, completion.id],
+            );
+            return true;
+          },
+        );
+        if (!stored) {
+          this.generationCompletions.delete(completion.id);
+          return;
+        }
+        completion.persisted = true;
+      }
+      await this.finishGeneration(completion.workspaceId, completion.id);
+      await this.reconcileUsage(completion.workspaceId, completion.id);
+      this.generationCompletions.delete(completion.id);
+    } catch {
+      // Before persistence, retain an owned retry; afterward ai.finish and usage
+      // intents recover independently after restart. An outage is never unhandled.
+    } finally {
+      completion.busy = false;
+    }
+  }
+  private async reconcileGenerationCompletions(jobs: Pool) {
+    for (const completion of this.generationCompletions.values())
+      await this.flushGenerationCompletion(completion);
+    const due = (
+      await jobs.query("SELECT * FROM due_ai_lifecycle('ai.finish',100)")
+    ).rows;
+    for (const item of due) {
+      try {
+        await this.finishGeneration(item.workspace_id, item.ref_id);
+      } catch {
+        /* durable due row remains for the next tick */
+      }
+    }
+  }
+  private admissionGeneration(run: any) {
+    return digest({
+      trigger: run.trigger_seq,
+      fence: run.handling_version,
+      knowledge: run.knowledge_version,
+      provider: run.provider,
+      identity: run.provider_identity,
+      config: run.runtime_config,
+      approval: run.activation_snapshot_sha256,
+      requester: run.requested_by,
+      notBefore: new Date(run.not_before).toISOString(),
+      deadline: new Date(run.deadline_at).toISOString(),
+    });
+  }
+  private async admitExecution(workspaceId: string, id: string) {
+    let examined: any;
+    try {
+      return await withTenant(this.pool, workspaceId, async (tx) => {
+        let run = (
+          await tx.query(
+            "SELECT * FROM ai_runs WHERE id=$1 AND state='queued' AND not_before<=now()",
+            [id],
+          )
+        ).rows[0];
+        if (!run) return false;
+        examined = run;
+        const provider = this.provider(workspaceId, run.provider);
+        const meta = provider && this.metadata(provider);
+        const ledger = (
+          await tx.query("SELECT 1 FROM ai_call_ledger WHERE run_id=$1", [id])
+        ).rows[0];
+        let accounting:
+          | { ctx: LockedUsageContext; policy_version: string }
+          | undefined;
+        if (!ledger && meta?.accounting === "priced") {
+          const discovered = await this.budget.discoverAccounts(tx, {
+            siteId: run.site_id,
+            funding: meta.funding,
+          });
+          accounting = {
+            ctx: await this.budget.lockUsageAccounts(
+              tx,
+              discovered.account_ids,
+            ),
+            policy_version: discovered.policy_version,
+          };
+        }
+        await tx.query("SELECT id FROM workspaces WHERE id=$1 FOR UPDATE", [
+          workspaceId,
+        ]);
+        const current = (
+          await tx.query(
+            "SELECT * FROM ai_runs WHERE id=$1 AND state='queued' AND not_before<=clock_timestamp()",
+            [id],
+          )
+        ).rows[0];
+        if (
+          !current ||
+          current.site_id !== run.site_id ||
+          current.provider !== run.provider ||
+          digest(current.provider_identity) !== digest(run.provider_identity)
+        )
+          return false;
+        run = current;
+        examined = current;
+        if (
+          (
+            await tx.query(
+              "SELECT 1 FROM ai_runs WHERE conversation_id=$1 AND id<>$2 AND ((state IN('running','reserving')) OR (started_at IS NOT NULL AND generation_finished_at IS NULL))",
+              [run.conversation_id, id],
+            )
+          ).rows.length
+        )
+          return false;
+        if (
+          !(await tx.query("SELECT claim_ai_execution($1) AS ok", [id])).rows[0]
+            .ok
+        )
+          return false;
+        if (!(await this.lock(tx, run)))
+          throw new DomainError(409, "AI_CONTEXT_CHANGED");
+        if (
+          run.conversation_id &&
+          Number(
+            (
+              await tx.query(
+                "SELECT count(*) AS n FROM ai_runs WHERE conversation_id=$1 AND started_at>now()-interval'10 minutes'",
+                [run.conversation_id],
+              )
+            ).rows[0].n,
+          ) >= 5
+        )
+          throw new DomainError(429, "AI_RATE_LIMIT");
+        if (!ledger) {
+          const config = (
+            await tx.query("SELECT * FROM site_ai_settings WHERE site_id=$1", [
+              run.site_id,
+            ])
+          ).rows[0];
+          if (!provider) throw new DomainError(409, "AI_PROVIDER_UNAVAILABLE");
+          if (
+            Number(
+              (
+                await tx.query(
+                  "SELECT count(*) AS n FROM ai_call_ledger WHERE state IN('reserved','unknown')",
+                )
+              ).rows[0].n,
+            ) >= 5
+          )
+            throw new DomainError(409, "AI_PENDING_LIMIT");
+          if (
+            Number(
+              (
+                await tx.query(
+                  "SELECT count(*) AS n FROM ai_call_ledger WHERE site_id=$1 AND period=date_trunc('month',now() AT TIME ZONE 'UTC')::date AND state<>'released'",
+                  [run.site_id],
+                )
+              ).rows[0].n,
+            ) >= config.call_limit
+          )
+            throw new DomainError(409, "AI_CALL_LIMIT");
+          if (accounting && meta?.accounting === "priced")
+            await this.budget.reserveUsage(
+              accounting.ctx,
+              id,
+              {
+                price: meta.price,
+                input_tokens: meta.price.max_input_tokens,
+                output_tokens: meta.price.max_output_tokens,
+                reasoning_tokens: meta.price.max_reasoning_tokens,
+                attempts: meta.price.max_attempts,
+              },
+              {
+                siteId: run.site_id,
+                funding: meta.funding,
+                policy_version: accounting.policy_version,
+              },
+            );
+          await tx.query(
+            "INSERT INTO ai_call_ledger(workspace_id,site_id,run_id) VALUES($1,$2,$3)",
+            [workspaceId, run.site_id, id],
+          );
+        }
+        await tx.query("UPDATE ai_runs SET state='reserving' WHERE id=$1", [
+          id,
+        ]);
+        return true;
+      });
+    } catch (error) {
+      if (!(error instanceof DomainError)) throw error;
+      await withTenant(this.pool, workspaceId, async (tx) => {
+        await tx.query("SELECT id FROM workspaces WHERE id=$1 FOR UPDATE", [
+          workspaceId,
+        ]);
+        const r = (
+          await tx.query(
+            "SELECT * FROM ai_runs WHERE id=$1 AND state='queued'",
+            [id],
+          )
+        ).rows[0];
+        if (
+          !r ||
+          !examined ||
+          this.admissionGeneration(r) !== this.admissionGeneration(examined)
+        )
+          return;
+        if (r.execution_kind === "autopilot")
+          await handoffAutopilot(
+            tx,
+            r.conversation_id,
+            error.code,
+            r.handling_version,
+          );
+        await tx.query(
+          "UPDATE ai_runs SET state=CASE WHEN $2='AI_CONTEXT_CHANGED' THEN 'suppressed' ELSE 'failed' END,finished_at=now(),error_code=$2 WHERE id=$1",
+          [id, error.code],
+        );
+        await this.usageIntent(tx, id, {
+          kind: "release",
+          payload: { proof: "NOT_STARTED" },
+        });
+        await tx.query(
+          "UPDATE ai_call_ledger SET state='released' WHERE run_id=$1 AND NOT EXISTS(SELECT 1 FROM ai_usage_reservations WHERE run_id=$1)",
+          [id],
+        );
+        await tx.query(
+          "DELETE FROM scheduler_due WHERE ref_id=$1 AND kind IN('ai.run','ai.watchdog')",
+          [id],
+        );
+        await tx.query("SELECT release_ai_execution($1)", [id]);
+      });
+      await this.reconcileUsage(workspaceId, id);
+      return false;
+    }
+  }
+  async watchdog(jobs: Pool) {
+    if (this.stopping) return;
+    for (const [id, call] of this.activeCalls) {
+      const valid = await withTenant(
+        this.pool,
+        call.workspaceId,
+        async (tx) => {
+          const run = (
+            await tx.query("SELECT * FROM ai_runs WHERE id=$1", [id])
+          ).rows[0];
+          return run && run.state === "running" && (await this.lock(tx, run));
+        },
+      );
+      if (!valid) call.controller.abort();
+    }
+    const due = (
+      await jobs.query("SELECT * FROM due_ai_lifecycle('ai.watchdog',500)")
+    ).rows;
+    for (const workspace of new Set<string>(due.map((x) => x.workspace_id)))
+      await this.expire(workspace);
+  }
+
   async execute(workspaceId: string, id: string) {
+    if (!(await this.admitExecution(workspaceId, id))) return;
     const claim = await withTenant(this.pool, workspaceId, async (tx) => {
       // Publication locks never acquire budget accounts; accounting has its own transaction.
       await tx.query("SELECT id FROM workspaces WHERE id=$1 FOR UPDATE", [
         workspaceId,
       ]);
       const run = (
-        await tx.query("SELECT * FROM ai_runs WHERE id=$1 AND state='queued'", [
-          id,
-        ])
+        await tx.query(
+          "SELECT * FROM ai_runs WHERE id=$1 AND state='reserving'",
+          [id],
+        )
       ).rows[0];
       if (!run) return;
       const provider = this.provider(workspaceId, run.provider);
@@ -717,6 +1614,13 @@ export class AIService {
         !priceValid ||
         new Date(run.deadline_at).getTime() <= Date.now()
       ) {
+        if (run.execution_kind === "autopilot")
+          await handoffAutopilot(
+            tx,
+            run.conversation_id,
+            "AI_CONTEXT_CHANGED",
+            run.handling_version,
+          );
         await tx.query(
           "UPDATE ai_runs SET state='suppressed',finished_at=now()WHERE id=$1",
           [id],
@@ -741,48 +1645,88 @@ export class AIService {
           run.site_id,
         ])
       ).rows[0];
-      const rows = (
-        await tx.query(
-          "SELECT sender_kind,body FROM messages WHERE conversation_id=$1 AND visibility='public'AND seq<=$2 ORDER BY seq DESC LIMIT 30",
-          [run.conversation_id, run.trigger_seq],
-        )
-      ).rows.reverse();
+      const rows =
+        run.execution_kind === "activation"
+          ? []
+          : run.purpose === "rephrase" || run.purpose === "translate"
+            ? []
+            : (
+                await tx.query(
+                  "SELECT sender_kind,body FROM messages WHERE conversation_id=$1 AND visibility='public'AND seq<=$2 ORDER BY seq DESC LIMIT 30",
+                  [
+                    run.conversation_id,
+                    run.purpose === "summary"
+                      ? run.history_seq
+                      : run.trigger_seq,
+                  ],
+                )
+              ).rows.reverse();
       const question =
-        rows.filter((x) => x.sender_kind === "visitor").at(-1)?.body ?? "";
-      const query = (
+        run.execution_kind === "activation"
+          ? run.activation_question
+          : run.purpose === "draft"
+            ? (rows.filter((x) => x.sender_kind === "visitor").at(-1)?.body ??
+              "")
+            : "";
+      const sources =
+        run.purpose === "draft"
+          ? await retrieve(tx, run.site_id, question, site.default_locale)
+          : [];
+      if (run.execution_kind === "autopilot" && !sources.length) {
+        await handoffAutopilot(
+          tx,
+          run.conversation_id,
+          "NO_SOURCES",
+          run.handling_version,
+        );
         await tx.query(
-          "SELECT replace(plainto_tsquery($1::regconfig,$2)::text,' & ',' | ')::tsquery AS query",
-          [site.default_locale === "ru" ? "russian" : "english", question],
-        )
-      ).rows[0].query;
-      const trimBytes = (value: string, max: number) => {
-        let bytes = 0,
-          result = "";
-        for (const point of value) {
-          const next = Buffer.byteLength(point);
-          if (bytes + next > max) break;
-          bytes += next;
-          result += point;
-        }
-        return result;
-      };
-      const sources = (
+          "UPDATE ai_runs SET state='suppressed',finished_at=now(),error_code='NO_SOURCES' WHERE id=$1",
+          [id],
+        );
+        await this.usageIntent(tx, id, {
+          kind: "release",
+          payload: { proof: "NOT_STARTED" },
+        });
+        if (!reservation)
+          await tx.query(
+            "UPDATE ai_call_ledger SET state='released' WHERE run_id=$1",
+            [id],
+          );
         await tx.query(
-          "SELECT k.id,k.body FROM knowledge_chunks k JOIN knowledge_sources s ON s.id=k.source_id AND s.workspace_id=k.workspace_id WHERE k.site_id=$1 AND s.published AND s.version=k.source_version AND k.search@@$2::tsquery ORDER BY ts_rank(k.search,$2::tsquery)DESC,k.id LIMIT 6",
-          [run.site_id, query],
-        )
-      ).rows.map((x) => ({ id: x.id, text: trimBytes(x.body, 5000) }));
+          "DELETE FROM scheduler_due WHERE ref_id=$1 AND kind IN('ai.run','ai.watchdog')",
+          [id],
+        );
+        return;
+      }
+      for (const [ordinal, source] of sources.entries())
+        await tx.query(
+          "INSERT INTO ai_run_sources(workspace_id,site_id,run_id,chunk_id,source_id,source_version_id,source_version,title,ordinal)VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+          [
+            tx.workspaceId,
+            run.site_id,
+            run.id,
+            source.id,
+            source.source_id,
+            source.source_version_id,
+            source.source_version,
+            source.title,
+            ordinal,
+          ],
+        );
       const history: GenerateInput["messages"] = [];
       let historyBytes = 0;
       for (const message of [...rows].reverse()) {
-        const text = trimBytes(message.body, Math.max(0, 10000 - historyBytes));
+        const text = utf8Prefix(
+          message.body,
+          Math.max(0, 10000 - historyBytes),
+        );
         if (!text) break;
         historyBytes += Buffer.byteLength(text);
         history.unshift({ sender: message.sender_kind, text });
       }
       const lease = randomUUID();
       await tx.query(
-        "UPDATE ai_runs SET state='running',lease_token=$2,effect_lease=$2 WHERE id=$1",
+        "UPDATE ai_runs SET state='running',lease_token=$2,effect_lease=$2,started_at=now() WHERE id=$1",
         [id, lease],
       );
       return {
@@ -792,14 +1736,27 @@ export class AIService {
         price: reservation?.snapshot as PriceSnapshot | undefined,
         upperCostMicros: reservation?.upper_cost_micros as string | undefined,
         input: {
+          purpose: run.purpose,
           locale: site.default_locale,
+          ...(run.selected_text !== null
+            ? { selected_text: run.selected_text }
+            : {}),
+          ...(run.target_locale !== null
+            ? { target_locale: run.target_locale }
+            : {}),
           question,
           messages: history,
-          sources,
+          sources: sources.map((source) => ({
+            id: source.id,
+            text: source.text,
+          })),
         } as GenerateInput,
       };
     });
     if (!claim) {
+      await withTenant(this.pool, workspaceId, (tx) =>
+        tx.query("SELECT release_ai_execution($1)", [id]),
+      );
       await this.reconcileUsage(workspaceId, id);
       return;
     }
@@ -807,16 +1764,31 @@ export class AIService {
     const controller = new AbortController(),
       remaining = new Date(claim.run.deadline_at).getTime() - Date.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let timedOut = false,
-      finishCompletion!: () => void;
-    const completed = new Promise<void>((resolve) => {
-      finishCompletion = resolve;
-    });
+    let generatedSettled = false,
+      generatedInvoked = false;
+    let timedOut = false;
+    let completionTask: Promise<void> | undefined;
+    const rememberCompletion = (intent: AccountingIntent) => {
+      // Registration happens synchronously before this first persistence attempt.
+      // The owned record survives failure of either completion or terminal writes.
+      const task = this.deferGenerationCompletion(
+        workspaceId,
+        id,
+        claim.lease,
+        intent,
+      )
+        .catch(() => {})
+        .finally(() => this.lateSettlements.delete(task));
+      completionTask = task;
+      this.lateSettlements.add(task);
+    };
     this.controllers.add(controller);
+    this.activeCalls.set(id, { workspaceId, controller });
     try {
       const provider = claim.provider;
       if (!provider) throw new AIProviderError("AUTH_UNAVAILABLE");
       if (remaining <= 0) throw new AIProviderError("TIMEOUT");
+      generatedInvoked = true;
       const generated = provider.generate(claim.input, {
         timeoutMs: remaining,
         signal: controller.signal,
@@ -831,22 +1803,19 @@ export class AIService {
       });
       void generated.then(
         (value) => {
-          if (!timedOut) return;
-          const late = completed
-            .then(() =>
-              this.recordLateUsage(
-                workspaceId,
-                id,
-                claim.lease,
-                claim.price,
-                value,
-              ),
-            )
-            .catch(() => {})
-            .finally(() => this.lateSettlements.delete(late));
-          this.lateSettlements.add(late);
+          generatedSettled = true;
+          rememberCompletion(this.intent(claim.price, value, undefined));
         },
-        () => {},
+        (error) => {
+          generatedSettled = true;
+          rememberCompletion(
+            this.intent(
+              claim.price,
+              undefined,
+              error instanceof AIProviderError ? error.code : "PROVIDER_FAILED",
+            ),
+          );
+        },
       );
       result = await Promise.race([
         generated,
@@ -866,17 +1835,29 @@ export class AIService {
         result.citation_ids.length > 6 ||
         result.citation_ids.some((x) => !allowed.has(x)) ||
         typeof result.handoff !== "boolean" ||
+        (result.clarification !== undefined &&
+          typeof result.clarification !== "boolean") ||
         (!result.handoff &&
-          (!result.answer.trim() || !result.citation_ids.length))
+          (!result.answer.trim() ||
+            (claim.run.purpose === "draft" && !result.citation_ids.length)))
       )
         throw new AIProviderError("INVALID_OUTPUT");
     } catch (error) {
+      if (!timedOut) generatedSettled = true;
       errorCode =
         error instanceof AIProviderError ? error.code : "PROVIDER_FAILED";
     } finally {
       clearTimeout(timer);
       this.controllers.delete(controller);
+      this.activeCalls.delete(id);
     }
+    if (!completionTask && (generatedSettled || !generatedInvoked))
+      rememberCompletion(
+        generatedInvoked
+          ? this.intent(claim.price, result, errorCode)
+          : { kind: "release", payload: { proof: "NOT_STARTED" } },
+      );
+    await completionTask;
     try {
       await withTenant(this.pool, workspaceId, async (tx) => {
         await tx.query("SELECT id FROM workspaces WHERE id=$1 FOR UPDATE", [
@@ -900,10 +1881,30 @@ export class AIService {
           run.state === "running" &&
           run.lease_token === claim.lease &&
           new Date(run.deadline_at).getTime() > Date.now();
-        const intent = this.intent(claim.price, result, errorCode);
+        const intent: AccountingIntent = generatedInvoked
+          ? this.intent(claim.price, result, errorCode)
+          : { kind: "release", payload: { proof: "NOT_STARTED" } };
+        if (
+          run.execution_kind === "autopilot" &&
+          intent.kind === "unknown" &&
+          intent.payload.reason === "USAGE_BOUND_EXCEEDED"
+        )
+          errorCode = "USAGE_BOUND_EXCEEDED";
+        if (!generatedInvoked)
+          await tx.query("UPDATE ai_runs SET started_at=NULL WHERE id=$1", [
+            id,
+          ]);
         await this.usageIntent(tx, id, intent);
+        if (generatedSettled || !generatedInvoked) {
+          await tx.query(
+            "UPDATE ai_runs SET generation_finished_at=now() WHERE id=$1",
+            [id],
+          );
+          await tx.query("SELECT release_ai_execution($1)", [id]);
+        }
         const unknownUsage = Boolean(claim.price && intent.kind === "unknown");
         const noCall =
+          !generatedInvoked ||
           errorCode === "BUSY" ||
           errorCode === "AUTH_UNAVAILABLE" ||
           errorCode === "INPUT_LIMIT";
@@ -925,8 +1926,19 @@ export class AIService {
             errorCode ?? null,
           ],
         );
+        if (run.execution_kind === "autopilot") {
+          if (state === "succeeded" && valid && !result!.handoff)
+            await publishAutopilot(tx, run, result!);
+          else
+            await handoffAutopilot(
+              tx,
+              run.conversation_id,
+              errorCode ?? "PROVIDER_HANDOFF",
+              run.handling_version,
+            );
+        }
         // Priced terminal call states commit with monetary settlement in reconciliation.
-        if (!claim.price || unknownUsage)
+        if (!claim.price)
           await tx.query(
             "UPDATE ai_call_ledger SET state=$2 WHERE run_id=$1 AND state IN('reserved','unknown')",
             [
@@ -946,39 +1958,97 @@ export class AIService {
         );
       });
       await this.reconcileUsage(workspaceId, id);
+      if (generatedSettled || !generatedInvoked)
+        await this.finishGeneration(workspaceId, id);
+      await withTenant(this.pool, workspaceId, (tx) =>
+        this.finishActivation(tx),
+      );
     } finally {
-      finishCompletion();
+      await completionTask;
     }
   }
+  private async finishGeneration(workspaceId: string, id: string) {
+    await withTenant(this.pool, workspaceId, async (tx) => {
+      await tx.query(
+        "UPDATE ai_runs SET generation_finished_at=now() WHERE id=$1",
+        [id],
+      );
+      await tx.query("SELECT release_ai_execution($1)", [id]);
+      await tx.query(
+        "DELETE FROM scheduler_due WHERE kind='ai.finish' AND ref_id=$1",
+        [id],
+      );
+      // The followup already owns a durable scheduler row; wake it without changing its deadline.
+      await tx.query(
+        "UPDATE scheduler_due d SET due_at=GREATEST(r.not_before,now()) FROM ai_runs r WHERE d.ref_id=r.id AND d.kind='ai.run' AND r.state='queued' AND r.conversation_id=(SELECT conversation_id FROM ai_runs WHERE id=$1)",
+        [id],
+      );
+    });
+  }
   async expire(workspaceId: string) {
-    return withTenant(this.pool, workspaceId, async (tx) => {
+    const count = await withTenant(this.pool, workspaceId, async (tx) => {
       await tx.query("SELECT id FROM workspaces WHERE id=$1 FOR UPDATE", [
         workspaceId,
       ]);
       const rows = (
         await tx.query(
-          "UPDATE ai_runs SET state=CASE WHEN state='running'THEN'unknown'ELSE'suppressed'END,error_code='TIMEOUT',answer=NULL,lease_token=NULL,finished_at=now()WHERE state IN('queued','running')AND deadline_at<=now()RETURNING id,state",
-          [],
+          "SELECT * FROM ai_runs WHERE state IN('queued','reserving','running') AND deadline_at<=now()+CASE WHEN execution_kind='autopilot' THEN interval'1 second' ELSE interval'0 second' END ORDER BY deadline_at,id",
         )
       ).rows;
       for (const row of rows) {
+        await this.lock(tx, row);
+        const current = (
+          await tx.query("SELECT state FROM ai_runs WHERE id=$1 FOR UPDATE", [
+            row.id,
+          ])
+        ).rows[0];
+        if (!["queued", "reserving", "running"].includes(current?.state))
+          continue;
+        if (row.execution_kind === "autopilot") {
+          const conv = (
+            await tx.query("SELECT * FROM conversations WHERE id=$1", [
+              row.conversation_id,
+            ])
+          ).rows[0];
+          if (
+            conv &&
+            BigInt(conv.last_ai_answered_trigger_seq ?? 0) <
+              BigInt(row.trigger_seq)
+          )
+            await handoffAutopilot(
+              tx,
+              row.conversation_id,
+              "TIMEOUT",
+              row.handling_version,
+            );
+        }
+        const started = Boolean(row.started_at),
+          state = started ? "unknown" : "suppressed";
+        await tx.query(
+          "UPDATE ai_runs SET state=$2,error_code='TIMEOUT',answer=NULL,lease_token=NULL,finished_at=now() WHERE id=$1",
+          [row.id, state],
+        );
         await this.usageIntent(
           tx,
           row.id,
-          row.state === "unknown"
+          started
             ? { kind: "unknown", payload: { reason: "TIMEOUT" } }
             : { kind: "release", payload: { proof: "NOT_STARTED" } },
         );
         await tx.query(
-          "UPDATE ai_call_ledger SET state=$2 WHERE run_id=$1 AND state IN('reserved','unknown') AND ($2='unknown' OR NOT EXISTS(SELECT 1 FROM ai_usage_reservations WHERE run_id=$1))",
-          [row.id, row.state === "unknown" ? "unknown" : "released"],
+          "UPDATE ai_call_ledger SET state=$2 WHERE run_id=$1 AND state IN('reserved','unknown') AND NOT EXISTS(SELECT 1 FROM ai_usage_reservations WHERE run_id=$1)",
+          [row.id, started ? "unknown" : "released"],
         );
         await tx.query(
-          "DELETE FROM scheduler_due WHERE kind IN('ai.run','ai.watchdog')AND ref_id=$1",
+          "DELETE FROM scheduler_due WHERE ref_id=$1 AND kind IN('ai.run','ai.watchdog')",
           [row.id],
         );
+        if (!started)
+          await tx.query("SELECT release_ai_execution($1)", [row.id]);
       }
+      await this.finishActivation(tx);
       return rows.length;
     });
+    return count;
   }
 }

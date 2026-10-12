@@ -12,6 +12,7 @@ import { registerAttachments } from "./routes/attachments.js";
 import { registerInboxTools } from "./routes/inbox.js";
 import type { AIProvider } from "../../../packages/domain/src/ports/ai-provider.js";
 import { registerAI } from "./routes/ai.js";
+import { registerKnowledge } from "./routes/knowledge.js";
 import { registerVisitorIdentity } from "./routes/visitor-identity.js";
 import type { VisitorMailAdapter } from "../../../packages/domain/src/identity/email-links.js";
 import cors from "@fastify/cors";
@@ -176,6 +177,7 @@ export async function buildApp(
   await registerVisitorIdentity(app, config, auth, authPool, pool, mailAdapter);
   const ai = new AIService(pool, providers, config.mode);
   await registerAI(app, auth, authPool, pool, ai, config.masterKey);
+  await registerKnowledge(app, auth, authPool, pool);
   const jobs = new Pool({ connectionString: config.jobUrl, max: 2 });
   let ticking = false;
   const aiTimer = setInterval(async () => {
@@ -193,6 +195,26 @@ export async function buildApp(
       ticking = false;
     }
   }, 500);
+  let stoppingAI = false;
+  let watchdogPending: Promise<void> | undefined;
+  const watchdogTimer = setInterval(() => {
+    if (stoppingAI || watchdogPending) return;
+    watchdogPending = (async () => {
+      try {
+        if (
+          operationsBlocked(
+            await readOperationsState(config.operationsStatePath),
+          )
+        )
+          return;
+        await ai.watchdog(jobs);
+      } catch {
+        app.log.error("AI watchdog failed");
+      }
+    })().finally(() => {
+      watchdogPending = undefined;
+    });
+  }, 1000);
   await registerFrontend(app, config, authPool);
   app.get("/health/live", async () => ({ ok: true }));
   const runtimeReady = async () =>
@@ -223,7 +245,10 @@ export async function buildApp(
     return { ok: true };
   });
   app.addHook("onClose", async () => {
+    stoppingAI = true;
     clearInterval(aiTimer);
+    clearInterval(watchdogTimer);
+    await watchdogPending;
     await ai.stop();
     await attachments.stop();
     await Promise.all([pool.end(), authPool.end(), jobs.end()]);

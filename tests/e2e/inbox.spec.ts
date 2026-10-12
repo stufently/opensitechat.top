@@ -42,7 +42,65 @@ test("private image attachments and contact/template tools work without exposing
       .getByRole("button", { name: "Sign in", exact: true })
       .click();
     await operator.locator(".conversation-item").first().click();
-    await expect(operator.locator(".bubble img")).toBeVisible();
+    for (const viewport of [
+      { width: 1280, height: 720, locale: "en" },
+      { width: 320, height: 844, locale: "ru" },
+    ]) {
+      await operator
+        .getByRole("combobox", { name: "Language", exact: true })
+        .selectOption(viewport.locale);
+      await operator.setViewportSize({
+        width: viewport.width,
+        height: viewport.height,
+      });
+      await expect
+        .poll(() =>
+          operator.locator(".messages").evaluate((element) => {
+            const style = getComputedStyle(element);
+            return (
+              element.clientHeight -
+              Number.parseFloat(style.paddingTop) -
+              Number.parseFloat(style.paddingBottom)
+            );
+          }),
+        )
+        .toBeGreaterThanOrEqual(120);
+      await expect(operator.locator(".bubble img")).toBeVisible();
+      const layout = await operator.evaluate(() => {
+        const measure = (selector: string) => {
+          const element = document.querySelector(selector)!;
+          const style = getComputedStyle(element);
+          return {
+            rect: element.getBoundingClientRect().toJSON(),
+            clientHeight: element.clientHeight,
+            scrollHeight: element.scrollHeight,
+            overflowY: style.overflowY,
+          };
+        };
+        const image = document.querySelector<HTMLImageElement>(".bubble img")!;
+        return {
+          viewportWidth: window.innerWidth,
+          pageWidth: document.documentElement.scrollWidth,
+          conversation: measure(".conversation-view"),
+          messages: measure(".messages"),
+          copilot: measure(".copilot"),
+          composer: measure(".composer"),
+          image: { width: image.naturalWidth, height: image.naturalHeight },
+        };
+      });
+      expect(layout.pageWidth).toBeLessThanOrEqual(layout.viewportWidth);
+      expect(layout.composer.scrollHeight).toBeLessThanOrEqual(
+        layout.composer.clientHeight + 1,
+      );
+      await test.info().attach(`conversation-layout-${viewport.locale}`, {
+        body: JSON.stringify(layout, null, 2),
+        contentType: "application/json",
+      });
+    }
+    await operator.setViewportSize({ width: 1280, height: 720 });
+    await operator
+      .getByRole("combobox", { name: "Язык", exact: true })
+      .selectOption("en");
     await operator
       .getByRole("button", { name: "Contact", exact: true })
       .click();
