@@ -54,6 +54,11 @@ export interface ExportPublisherOptions {
   readonly appVersion: string;
   readonly heartbeatIntervalMs?: number;
   readonly stopTimeoutMs?: number;
+  readonly assertTransferGate?: (scope: {
+    workspaceId: string;
+    jobId: string;
+    gateId: string;
+  }) => Promise<void>;
 }
 
 export interface PublishCapturedCommand {
@@ -106,6 +111,11 @@ export class PortabilityExportPublisher {
   private readonly appVersion: string;
   private readonly heartbeatIntervalMs: number;
   private readonly stopTimeoutMs: number;
+  private readonly assertTransferGate?: (scope: {
+    workspaceId: string;
+    jobId: string;
+    gateId: string;
+  }) => Promise<void>;
   private readonly operations = new Set<LiveOperation>();
   private readonly background = new Set<Promise<void>>();
   private stopping = false;
@@ -123,6 +133,7 @@ export class PortabilityExportPublisher {
     this.appVersion = options.appVersion;
     this.heartbeatIntervalMs = finiteMs(options.heartbeatIntervalMs, 5_000);
     this.stopTimeoutMs = finiteMs(options.stopTimeoutMs, 5_000);
+    this.assertTransferGate = options.assertTransferGate;
   }
 
   publishCaptured(
@@ -209,7 +220,7 @@ export class PortabilityExportPublisher {
         throw new ExportPublicationError("EXPORT_CANCELLED");
       const context = await this.store.context(command);
       if (context.sourceGateId !== null)
-        throw new ExportPublicationError("EXPORT_INTEGRITY");
+        await this.requireTransferGate(command, context.sourceGateId);
       heartbeat = this.startHeartbeat(operation, command);
       if (context.verified !== null) {
         const verified = context.verified;
@@ -246,6 +257,8 @@ export class PortabilityExportPublisher {
           throw new ExportPublicationError("EXPORT_LEASE_LOST");
         if (signal.aborted || parent?.aborted || this.stopping)
           throw new ExportPublicationError("EXPORT_CANCELLED");
+        if (fresh.sourceGateId !== null)
+          await this.requireTransferGate(command, fresh.sourceGateId);
         await this.store.publishVerified(
           command,
           fresh,
@@ -335,6 +348,8 @@ export class PortabilityExportPublisher {
       }
       if (signal.aborted || parent?.aborted || this.stopping)
         throw new ExportPublicationError("EXPORT_CANCELLED");
+      if (fresh.sourceGateId !== null)
+        await this.requireTransferGate(command, fresh.sourceGateId);
       await this.store.sealAndPublish(command, fresh, writer, completion, {
         signal,
       });
@@ -357,6 +372,19 @@ export class PortabilityExportPublisher {
     } finally {
       if (heartbeat) clearInterval(heartbeat);
     }
+  }
+
+  private async requireTransferGate(
+    command: PublishCapturedCommand,
+    gateId: string,
+  ): Promise<void> {
+    if (!this.assertTransferGate)
+      throw new ExportPublicationError("EXPORT_INTEGRITY");
+    await this.assertTransferGate({
+      workspaceId: command.workspaceId,
+      jobId: command.jobId,
+      gateId,
+    });
   }
 
   private startHeartbeat(

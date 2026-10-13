@@ -36,6 +36,12 @@ export type TombstoneCoverage = {
 };
 
 export interface TombstonePort {
+  /** Optional historical pin verification; transfer finalization requires it. */
+  verifyHead?(input: {
+    cursor: string;
+    digest: string;
+    signal?: AbortSignal;
+  }): Promise<void>;
   appendAndSync(
     intent: TombstoneIntent,
     options?: { signal?: AbortSignal },

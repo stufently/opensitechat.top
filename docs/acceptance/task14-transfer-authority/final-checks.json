@@ -1,0 +1,59 @@
+{
+  "types": {
+    "exit_code": 0,
+    "seconds": 1.85,
+    "argv": [
+      "bash",
+      "scripts/private-runtime.sh",
+      "node_modules/.bin/tsc",
+      "--noEmit"
+    ]
+  },
+  "lint": {
+    "exit_code": 0,
+    "seconds": 0.37,
+    "argv": [
+      "bash",
+      "scripts/private-runtime.sh",
+      "node_modules/.bin/biome",
+      "check",
+      "."
+    ],
+    "warnings": 29,
+    "infos": 21
+  },
+  "build": {
+    "exit_code": 0,
+    "seconds": 1.84,
+    "argv": [
+      "bash",
+      "scripts/private-runtime.sh",
+      "node_modules/.bin/tsx",
+      "scripts/build.ts"
+    ]
+  },
+  "source_hashes": {
+    "files": 39,
+    "mismatches": []
+  },
+  "regression": {
+    "exit_code": 0,
+    "seconds": 374.75,
+    "passed_files": 56,
+    "passed_tests": 269,
+    "duration": "374.30s"
+  },
+  "prior_regression": {
+    "passed_tests": 265,
+    "failed_tests": 4,
+    "files": 56,
+    "duration_seconds": 361.27,
+    "exit_code": 1,
+    "resolution": "Existing publication fixtures updated for private archive object identity, stronger gate denial and real durable privacy admission; runtime unchanged."
+  },
+  "publication_fixture": {
+    "tests": 7,
+    "exit_code": 0,
+    "wrapper_seconds": 10.06
+  }
+}

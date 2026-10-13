@@ -1,8 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { join } from "node:path";
 import type { Pool, PoolClient } from "pg";
 import { expect, test } from "vitest";
 import { SelfhostProtocolQuota } from "../../packages/adapters/src/portability/selfhost-protocol-quota.js";
+import { LocalStorage } from "../../packages/adapters/src/storage/local.js";
+import {
+  enrollLocalTombstoneStore,
+  LocalTombstoneStore,
+} from "../../packages/adapters/src/privacy/tombstones.js";
+import { PrivacyService } from "../../packages/domain/src/privacy/deletion.js";
 import {
   withTenant,
   type TenantTx,
@@ -33,6 +40,7 @@ const ARCHIVE_BYTES = 128;
 const PROVENANCE_COLUMNS = [
   "archive_bytes",
   "archive_hash",
+  "archive_object_id",
   "artifact_id",
   "required_from",
   "snapshot_at",
@@ -116,6 +124,46 @@ async function useFixture(
     await run(db, seeded);
   } finally {
     await db.stop();
+  }
+}
+
+async function requestWorkspaceBarrier(prepared: Prepared): Promise<void> {
+  const { db, seeded, actor } = prepared;
+  const directory = await mkdtemp("/var/tmp/osc-export-publication-privacy-");
+  const journalDirectory = join(directory, "journal");
+  const backupDirectory = join(directory, "journal-backup");
+  await mkdir(journalDirectory, { mode: 0o700 });
+  await mkdir(backupDirectory, { mode: 0o700 });
+  let privacy: PrivacyService | undefined;
+  try {
+    await enrollLocalTombstoneStore({
+      directory: journalDirectory,
+      backupDirectory,
+      originId: ORIGIN,
+      retainedFrom: REQUIRED_FROM,
+    });
+    privacy = new PrivacyService(
+      db.pool,
+      new LocalStorage(join(directory, "primary")),
+      new LocalTombstoneStore({
+        directory: journalDirectory,
+        backupDirectory,
+        originId: ORIGIN,
+      }),
+      { hashingKey: db.config.hashingKey },
+    );
+    await privacy.requestDeletion(
+      {
+        ...actor,
+        kind: "member",
+        workspaceId: seeded.workspaceId,
+        role: "owner",
+      },
+      { kind: "workspace" },
+    );
+  } finally {
+    await privacy?.stop();
+    await rm(directory, { recursive: true, force: true });
   }
 }
 
@@ -498,13 +546,14 @@ test("a captured export publishes one proof and an internal download descriptor"
       artifact_id: string;
       workspace_id: string;
       archive_hash: string;
+      archive_object_id: string;
       archive_bytes: string;
       source_origin_id: string;
       source_ledger_id: string;
       through_digest: string;
       source_gate_id: string | null;
     }>(
-      `SELECT artifact_id::text, workspace_id::text, archive_hash, archive_bytes::text,
+      `SELECT artifact_id::text, workspace_id::text, archive_hash, archive_object_id::text, archive_bytes::text,
               source_origin_id::text, source_ledger_id::text, through_digest, source_gate_id::text
          FROM public.portability_export_provenance
         WHERE artifact_id = $1::uuid`,
@@ -514,6 +563,7 @@ test("a captured export publishes one proof and an internal download descriptor"
       artifact_id: seeded.jobId,
       workspace_id: seeded.workspaceId,
       archive_hash: prepared.archiveHash,
+      archive_object_id: prepared.objectId,
       archive_bytes: String(ARCHIVE_BYTES),
       source_origin_id: ORIGIN,
       source_ledger_id: LEDGER,
@@ -528,7 +578,9 @@ test("a captured export publishes one proof and an internal download descriptor"
       [seeded.workspaceId, seeded.jobId, prepared.archiveHash],
     );
     expect(Object.keys(proof.rows[0]!.proof).sort()).toEqual(
-      [...PROVENANCE_COLUMNS].sort(),
+      PROVENANCE_COLUMNS.filter(
+        (column) => column !== "archive_object_id",
+      ).sort(),
     );
     expect(proof.rows[0]!.proof).toMatchObject({
       artifact_id: seeded.jobId,
@@ -748,7 +800,7 @@ test("the source pin is immutable and snapshot_at is the capture transaction tim
       () => pin(prepared, null, archiveHash("other-head")),
       "23505",
     );
-    await expectSqlState(() => pin(prepared, randomUUID()), "23505");
+    await expectSqlState(() => pin(prepared, randomUUID()), "42501");
     const pinned = await db.root.query<{
       origin: string;
       ledger: string;
@@ -862,19 +914,12 @@ test("provenance survives spool cleanup and a workspace privacy barrier removes 
     );
     expect(proof.rows[0]!.hash).toBe(prepared.archiveHash);
 
-    await scopedRootQuery(
-      db.root,
-      seeded.workspaceId,
-      `INSERT INTO public.privacy_jobs (
-         id, workspace_id, subject_kind, subject_id, intent, state, phase
-       ) VALUES ($1::uuid, $2::uuid, 'workspace', $2::uuid, '{"subject":"workspace"}'::jsonb, 'queued', 'journal')`,
-      [randomUUID(), seeded.workspaceId],
-    );
+    await requestWorkspaceBarrier(prepared);
     const workspace = await db.root.query<{ n: number; lifecycle: string }>(
       "SELECT count(*)::integer AS n, min(lifecycle) AS lifecycle FROM public.workspaces WHERE id = $1::uuid",
       [seeded.workspaceId],
     );
-    expect(workspace.rows[0]!).toEqual({ n: 1, lifecycle: "active" });
+    expect(workspace.rows[0]!).toEqual({ n: 1, lifecycle: "deleting" });
     expect(await provenanceCount(db, seeded.workspaceId, seeded.jobId)).toBe(0);
     await expectSqlState(
       () =>
@@ -905,14 +950,7 @@ test("a privacy barrier inserted after verification refuses publish", async () =
     await withTenant(db.pool, seeded.workspaceId, async (tx) => {
       await bindAndCommit(tx, prepared);
     });
-    await scopedRootQuery(
-      db.root,
-      seeded.workspaceId,
-      `INSERT INTO public.privacy_jobs (
-         id, workspace_id, subject_kind, subject_id, intent, state, phase
-       ) VALUES ($1::uuid, $2::uuid, 'workspace', $2::uuid, '{"subject":"workspace"}'::jsonb, 'queued', 'journal')`,
-      [randomUUID(), seeded.workspaceId],
-    );
+    await requestWorkspaceBarrier(prepared);
     await expectSqlState(
       () =>
         withTenant(db.pool, seeded.workspaceId, async (tx) =>

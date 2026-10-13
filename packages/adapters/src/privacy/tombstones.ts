@@ -842,6 +842,19 @@ export class LocalTombstoneStore implements TombstonePort {
     });
   }
 
+  verifyHead(input: {
+    cursor: string;
+    digest: string;
+    signal?: AbortSignal;
+  }): Promise<void> {
+    decimal(input.cursor, "cursor");
+    if (!DIGEST.test(input.digest)) fail("invalid", "digest");
+    return this.enter(input.signal, async (a, b) => {
+      const view = await reconcile(a, b, this.opts.originId);
+      assertPinned(view, input);
+    });
+  }
+
   appendAndSync(
     intent: TombstoneIntent,
     options?: { signal?: AbortSignal },

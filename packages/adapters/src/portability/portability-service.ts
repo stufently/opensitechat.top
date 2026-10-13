@@ -30,6 +30,7 @@ import {
 } from "./export-store.js";
 import type { CompositeStoragePort } from "../storage/portability-spool.js";
 import { withTenant } from "../../../db/src/tenant-transaction.js";
+import type { ProjectTransferGateService } from "./transfer/gate-service.js";
 
 export interface PortabilityActor {
   readonly workspaceId: string;
@@ -45,6 +46,7 @@ export interface PortabilityServiceOptions {
   readonly expectedLedgerId: string;
   readonly requiredFrom: string;
   readonly maximumArchiveBytes?: bigint;
+  readonly transferGates?: ProjectTransferGateService;
 }
 
 export interface PortabilityValidationView {
@@ -147,10 +149,24 @@ export class PortabilityService {
     this.store = new PortabilityExportStore(tenantPool, jobPool, quota, {
       hashingKey: options.hashingKey,
     });
+    const gates = options.transferGates;
     this.publisher = new PortabilityExportPublisher(storage, this.store, {
       originId: options.originId,
       appVersion: options.appVersion,
       stopTimeoutMs: 5_000,
+      ...(gates
+        ? {
+            assertTransferGate: async (scope: {
+              workspaceId: string;
+              jobId: string;
+              gateId: string;
+            }): Promise<void> => {
+              const actual = await gates.assertExport(scope);
+              if (actual !== scope.gateId)
+                throw new ExportPublicationError("EXPORT_INTEGRITY");
+            },
+          }
+        : {}),
     });
   }
 
@@ -202,6 +218,62 @@ export class PortabilityService {
       },
     ).catch((error: unknown) => {
       throw this.publicError(error);
+    });
+    return this.job(scope, id);
+  }
+
+  async requestTransferExport(
+    actor: PortabilityActor,
+    input: { gateId: string },
+    idempotencyKey: string,
+  ): Promise<PortabilityJobView> {
+    this.open();
+    const scope = actorOf(actor);
+    const gateId = uuid(input?.gateId, inputError());
+    const key = uuid(idempotencyKey, inputError());
+    if (!this.options.transferGates) throw unavailable();
+    await this.checkedCoverage();
+    const id = await withTenant(
+      this.tenantPool,
+      scope.workspaceId,
+      async (tx) => {
+        const locked = await tx.query<{ mode: string; lifecycle: string }>(
+          "SELECT mode, lifecycle FROM public.workspaces WHERE id = $1::uuid FOR UPDATE",
+          [scope.workspaceId],
+        );
+        if (locked.rows.length !== 1 || locked.rows[0]!.lifecycle !== "active")
+          throw denied();
+        if (locked.rows[0]!.mode !== "selfhosted") throw unavailable();
+        const created = await tx.query<{ id: string }>(
+          `SELECT public.transfer_request_export(
+           $1::uuid, $2::text, $3::text, $4::uuid, $5::uuid, $6::text
+         ) AS id`,
+          [
+            gateId,
+            requestHash(this.options.hashingKey, false, []),
+            requesterHash(this.options.hashingKey, scope.userId),
+            key,
+            scope.membershipId,
+            scope.userId,
+          ],
+        );
+        const jobId = created.rows[0]?.id;
+        if (!jobId) throw unavailable();
+        await this.quota.reserveTemporaryUpTo(tx, {
+          jobId,
+          kind: "export",
+          archiveHash: null,
+          maximumBytes: this.archiveCap.toString(10),
+        });
+        return jobId;
+      },
+    ).catch((error: unknown) => {
+      throw this.publicError(error);
+    });
+    await this.options.transferGates.bindExport({
+      workspaceId: scope.workspaceId,
+      gateId,
+      jobId: id,
     });
     return this.job(scope, id);
   }
@@ -450,6 +522,12 @@ export class PortabilityService {
       throw journalError();
     }
     if (cursor === null || digest === null) throw journalError();
+    if (this.options.transferGates) {
+      await this.options.transferGates.assertExport({
+        workspaceId: claimed.workspaceId,
+        jobId: claimed.jobId,
+      });
+    }
     await this.snapshots.capture({
       jobId: claimed.jobId,
       fence: claimed.fence,
@@ -764,10 +842,16 @@ export class PortabilityService {
     claimed: ClaimedJob,
     coverage: TombstoneCoverage,
   ): Promise<void> {
+    const gate = this.options.transferGates
+      ? await this.options.transferGates.assertExport({
+          workspaceId: claimed.workspaceId,
+          jobId: claimed.jobId,
+        })
+      : null;
     await withTenant(this.jobPool, claimed.workspaceId, async (tx) => {
       await tx.query(
         `SELECT public.portability_export_pin_source(
-           $1::uuid, $2::integer, $3::uuid, $4::uuid, $5::timestamptz, $6::numeric, $7::text, NULL::uuid
+           $1::uuid, $2::integer, $3::uuid, $4::uuid, $5::timestamptz, $6::numeric, $7::text, $8::uuid
          )`,
         [
           claimed.jobId,
@@ -777,6 +861,7 @@ export class PortabilityService {
           this.options.requiredFrom,
           coverage.head.cursor,
           coverage.head.digest,
+          gate,
         ],
       );
     });

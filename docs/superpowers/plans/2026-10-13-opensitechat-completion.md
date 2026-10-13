@@ -4,7 +4,7 @@
 
 **Goal:** Complete the remaining free self-hosted and free cloud product implementation, operational documentation and measurable acceptance.
 
-**Architecture:** Preserve the existing modular API/worker, role-separated PostgreSQL transactions, privacy journal, ports, React dashboard and Preact widget. Extend committed schema using new numbered migrations, never change committed001–044 checksums.
+**Architecture:** Preserve the existing modular API/worker, role-separated PostgreSQL transactions, privacy journal, ports, React dashboard and Preact widget. Extend committed schema using new numbered migrations, never change released migration checksums.
 
 **Tech Stack:** Existing TypeScript/Node24/Fastify/React/PostgreSQL17 stack and pinned dependencies.
 
@@ -27,18 +27,21 @@ For each unit: write meaningful behavior tests, observe failure, implement, insp
 
 ## 14B — Production transfer authority
 
-- [ ] Add0046 transfer capabilities if required; ordinary exports and project transfers are distinct operations.
-- [ ] Hold a project-scoped source write fence BEFORE snapshot, through destination verification/activation; other projects continue. No automatic source erasure.
-- [ ] Provide production local trusted-source authority and explicit remote enrollment using HTTPS, narrow short-lived artifact-bound credentials, DNS/redirect/address restrictions and encrypted destination configuration.
-- [ ] Verify actual source journal origin/ledger/head and exact target/artifact binding; missing or changed authority fails closed.
-- [ ] Fresh source Owner MFA finalizes source disable after verified target import and fresh replay. Operator confirmation is not a fabricated cryptographic remote proof.
-- [ ] Verify crashes/replay/rollback, cross-project denial and independent-journal durability.
+- [x] Add0046 transfer capabilities if required; ordinary exports and project transfers are distinct operations.
+- [x] Hold a project-scoped source write fence BEFORE snapshot, through destination verification/activation; other projects continue. No automatic source erasure.
+- [x] Provide production local trusted-source authority and explicit remote enrollment using HTTPS, narrow short-lived artifact-bound credentials, DNS/redirect/address restrictions and encrypted destination configuration.
+- [x] Verify actual source journal origin/ledger/head and exact target/artifact binding; missing or changed authority fails closed.
+- [x] Fresh source Owner MFA finalizes source disable after verified target import and fresh replay. Operator confirmation is not a fabricated cryptographic remote proof.
+- [x] Verify crashes/replay/rollback, cross-project denial and independent-journal durability.
 
 ## 14C — Wire portability for operators
+
+Use additive0047 for lifecycle/runtime capabilities when required. If added, renumber the unpublished Free quota/onboarding migrations to0048/0049; released001–046 stay immutable.
 
 - [ ] Connect actual service composition and worker lifecycle with the correct pools/quota/source-authority ports; stop retains unresolved writers and owned promises.
 - [ ] Add authenticated streaming upload/export/download/dry-run/import/status/cancel endpoints with schemas, permission/idempotency/size/deletion/reauth rules.
 - [ ] Add EN/RU archive and transfer dashboard flows with progress, validation results and meaningful actions.
+- [ ] Provide completed-import source replay recovery before source finalization: a new source-workspace deletion intent requires actual mapped target replay and a refreshed receipt; stale activation receipts fail closed. Unrelated workspace journal growth does not invalidate finalization.
 - [ ] Verify actual HTTP and browser upload→dry-run→import→data visibility, streaming aborts, authorization and private-archive cleanup.
 
 ## 15 — Free cloud policy

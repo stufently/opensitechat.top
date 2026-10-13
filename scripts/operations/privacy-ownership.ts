@@ -229,6 +229,53 @@ const IMPORT_FUNCTIONS: readonly PrivacyFunction[] = [
   fn("public.portability_import_replayed(uuid, integer, uuid)", true),
 ];
 
+const TRANSFER_FUNCTIONS: readonly PrivacyFunction[] = [
+  fn("public.portability_export_provenance_archive_object()", false),
+  fn("public.portability_job_transfer_hint_guard()", false),
+  fn("public.transfer_apply_evidence(jsonb, jsonb)", true),
+  fn("public.transfer_apply_export_binding(jsonb, jsonb)", true),
+  fn("public.transfer_apply_finalization(jsonb, jsonb)", true),
+  fn("public.transfer_artifact_proof(uuid, uuid, uuid, text, uuid)", true),
+  fn("public.transfer_assert_unfenced(uuid, uuid)", true),
+  fn("public.transfer_attachment_terminal(uuid, uuid, text, text)", true),
+  fn("public.transfer_begin(uuid, uuid, uuid, text)", true),
+  fn("public.transfer_begin_cleanup(jsonb,uuid,text,text,uuid)", true),
+  fn("public.transfer_business_write_guard()", false),
+  fn(
+    "public.transfer_credential_issue(uuid, uuid, uuid, text, uuid, uuid, text, uuid, text)",
+    true,
+  ),
+  fn("public.transfer_credential_resolve(uuid, text)", true),
+  fn("public.transfer_credential_revoke(uuid, uuid, text)", true),
+  fn("public.transfer_drain_status(uuid)", true),
+  fn("public.transfer_enrollment_read(uuid)", true),
+  fn("public.transfer_enrollment_remove(uuid, uuid, text)", true),
+  fn("public.transfer_enrollment_store(uuid, uuid, text, jsonb)", true),
+  fn("public.transfer_erase_gate_metadata()", false),
+  fn("public.transfer_export_binding_context(uuid, uuid)", true),
+  fn("public.transfer_export_gate(uuid)", true),
+  fn(
+    "public.transfer_finalize_context(uuid, uuid, uuid, text, uuid, uuid, text, text, jsonb)",
+    true,
+  ),
+  fn("public.transfer_gate_context(uuid)", true),
+  fn("public.transfer_gate_ready(uuid)", true),
+  fn("public.transfer_network_admission_guard()", false),
+  fn("public.transfer_owner_metadata(uuid, uuid, text)", true),
+  fn(
+    "public.transfer_request_export(uuid, text, text, uuid, uuid, text)",
+    true,
+  ),
+  fn("public.transfer_requires_replay()", true),
+  fn("public.transfer_status(uuid)", true),
+  fn(
+    "public.transfer_target_receipt(uuid, uuid, uuid, uuid, text, uuid)",
+    true,
+  ),
+  fn("public.transfer_workspace_fenced(uuid)", true),
+  fn("public.transfer_writer_admission_guard()", false),
+];
+
 async function approvedFunctions(
   client: PoolClient,
 ): Promise<readonly PrivacyFunction[]> {
@@ -252,9 +299,17 @@ async function approvedFunctions(
     "SELECT 1 FROM public.schema_migrations WHERE version=$1",
     ["0045-portability-import.sql"],
   );
-  return imports.rowCount === 1
-    ? [...withPortability, ...IMPORT_FUNCTIONS]
-    : withPortability;
+  const withImports =
+    imports.rowCount === 1
+      ? [...withPortability, ...IMPORT_FUNCTIONS]
+      : withPortability;
+  const transfers = await client.query(
+    "SELECT 1 FROM public.schema_migrations WHERE version=$1",
+    ["0046-transfer-authority.sql"],
+  );
+  return transfers.rowCount === 1
+    ? [...withImports, ...TRANSFER_FUNCTIONS]
+    : withImports;
 }
 
 function fn(signature: string, securityDefiner: boolean): PrivacyFunction {
@@ -549,42 +604,65 @@ async function assertPrivacyRelations(
   client: PoolClient,
   assign: boolean,
 ): Promise<void> {
-  const migrated = await client.query(
-    "SELECT 1 FROM public.schema_migrations WHERE version=$1",
-    ["0044-portability.sql"],
-  );
-  if (migrated.rowCount !== 1) return;
-  const relation = await client.query<{
-    owner: string;
-    relkind: string;
-    relrowsecurity: boolean;
-    relforcerowsecurity: boolean;
-  }>(
-    `SELECT pg_catalog.pg_get_userbyid(c.relowner) AS owner,
-            c.relkind, c.relrowsecurity, c.relforcerowsecurity
-     FROM pg_catalog.pg_class c
-     JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
-     WHERE n.nspname='public' AND c.relname='portability_export_provenance'`,
-  );
-  const row = relation.rows[0];
-  if (
-    relation.rowCount !== 1 ||
-    row === undefined ||
-    row.relkind !== "r" ||
-    !row.relrowsecurity ||
-    !row.relforcerowsecurity
-  )
-    fail();
-  if (!assign) {
-    if (row.owner !== ROLE) fail();
-    return;
+  // Literal application-owned catalog; archive contents never select owners.
+  const catalog = [
+    {
+      migration: "0044-portability.sql",
+      name: "portability_export_provenance",
+      alter:
+        "ALTER TABLE public.portability_export_provenance OWNER TO osc_privacy",
+    },
+    {
+      migration: "0046-transfer-authority.sql",
+      name: "portability_transfer_gates",
+      alter:
+        "ALTER TABLE public.portability_transfer_gates OWNER TO osc_privacy",
+    },
+    {
+      migration: "0046-transfer-authority.sql",
+      name: "portability_transfer_credentials",
+      alter:
+        "ALTER TABLE public.portability_transfer_credentials OWNER TO osc_privacy",
+    },
+    {
+      migration: "0046-transfer-authority.sql",
+      name: "portability_transfer_enrollments",
+      alter:
+        "ALTER TABLE public.portability_transfer_enrollments OWNER TO osc_privacy",
+    },
+  ] as const;
+  for (const spec of catalog) {
+    const migrated = await client.query(
+      "SELECT 1 FROM public.schema_migrations WHERE version=$1",
+      [spec.migration],
+    );
+    if (migrated.rowCount !== 1) continue;
+    const relation = await client.query<{
+      owner: string;
+      relkind: string;
+      relrowsecurity: boolean;
+      relforcerowsecurity: boolean;
+    }>(
+      `SELECT pg_catalog.pg_get_userbyid(c.relowner) AS owner,
+              c.relkind, c.relrowsecurity, c.relforcerowsecurity
+       FROM pg_catalog.pg_class c
+       JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+       WHERE n.nspname='public' AND c.relname=$1`,
+      [spec.name],
+    );
+    const row = relation.rows[0];
+    if (
+      relation.rowCount !== 1 ||
+      row === undefined ||
+      row.relkind !== "r" ||
+      !row.relrowsecurity ||
+      !row.relforcerowsecurity
+    )
+      fail();
+    if (!assign && row.owner !== ROLE) fail();
+    if (assign) await client.query(spec.alter);
   }
-  // pg_restore --no-owner leaves this table owned by the recovery operator.
-  // Restore only this version-gated relation, never arbitrary archive names.
-  await client.query(
-    "ALTER TABLE public.portability_export_provenance OWNER TO osc_privacy",
-  );
-  await assertPrivacyRelations(client, false);
+  if (assign) await assertPrivacyRelations(client, false);
 }
 
 export async function restorePrivacyFunctionOwners(pool: Pool): Promise<void> {

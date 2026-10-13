@@ -13,7 +13,7 @@ test("the released and portability capability owners match the trusted restore m
     const functions = await db.root.query<{ n: number }>(
       "SELECT count(*)::int AS n FROM pg_proc p JOIN pg_roles r ON r.oid=p.proowner JOIN pg_namespace s ON s.oid=p.pronamespace WHERE r.rolname='osc_privacy' AND s.nspname='public'",
     );
-    expect(functions.rows[0]?.n).toBe(117);
+    expect(functions.rows[0]?.n).toBe(149);
     await db.root.query(
       "ALTER FUNCTION public.portability_export_start(uuid,integer) OWNER TO CURRENT_USER",
     );
@@ -45,6 +45,40 @@ test("the no-owner restore manifest restores and verifies the private provenance
     });
     await db.root.query(
       "ALTER TABLE public.portability_export_provenance NO FORCE ROW LEVEL SECURITY",
+    );
+    await expect(restorePrivacyFunctionOwners(db.root)).rejects.toThrow();
+  } finally {
+    await db.stop();
+  }
+});
+
+test("transfer restore owns only the three fixed private tables with FORCE RLS", async () => {
+  const db = attachmentDatabase();
+  try {
+    await db.start();
+    for (const table of [
+      "portability_transfer_gates",
+      "portability_transfer_credentials",
+      "portability_transfer_enrollments",
+    ]) {
+      await db.root.query(`ALTER TABLE public.${table} OWNER TO CURRENT_USER`);
+      await expect(verifyPrivacyFunctionOwners(db.root)).rejects.toThrow();
+      await restorePrivacyFunctionOwners(db.root);
+      await verifyPrivacyFunctionOwners(db.root);
+      const row = (
+        await db.root.query(
+          "SELECT pg_get_userbyid(relowner) AS owner,relrowsecurity,relforcerowsecurity FROM pg_class WHERE oid=$1::regclass",
+          [`public.${table}`],
+        )
+      ).rows[0];
+      expect(row).toEqual({
+        owner: "osc_privacy",
+        relrowsecurity: true,
+        relforcerowsecurity: true,
+      });
+    }
+    await db.root.query(
+      "ALTER TABLE public.portability_transfer_credentials NO FORCE ROW LEVEL SECURITY",
     );
     await expect(restorePrivacyFunctionOwners(db.root)).rejects.toThrow();
   } finally {

@@ -368,6 +368,60 @@ export class PrivacyService {
     });
   }
 
+  async requestTransferredWorkspaceDeletion(
+    actor: Member,
+    gateId: string,
+  ): Promise<SafeDeletionJob> {
+    return this.occupy(undefined, async (signal) => {
+      if (await this.isBlocked())
+        throw new DomainError(503, "PRIVACY_UNAVAILABLE");
+      uuid(actor.workspaceId);
+      uuid(actor.membershipId);
+      uuid(gateId);
+      const current = actor;
+      const coverage = parseCoverage(
+        await this.tombstones.coverage({ signal }),
+      );
+      const requestedAt = (
+        this.options.now ?? (() => new Date())
+      )().toISOString();
+      const candidate: TombstoneIntent = {
+        version: 1,
+        id: randomUUID(),
+        origin_id: coverage.origin_id,
+        workspace_id: current.workspaceId,
+        requested_at: requestedAt,
+        subject: { kind: "workspace" },
+        command_key_id: this.fingerprint,
+        deleted_command_hashes: [],
+      };
+      const hash = requesterHash(this.options.hashingKey, current.userId);
+      const jobId = await this.publish(
+        current.workspaceId,
+        candidate,
+        signal,
+        (tx) =>
+          tx.query(
+            "SELECT transfer_begin_cleanup($1::jsonb, $2::uuid, $3::text, $4::text, $5::uuid) AS id",
+            bind([
+              JSON.stringify(candidate),
+              current.membershipId,
+              current.userId,
+              hash,
+              gateId,
+            ]),
+          ),
+      );
+      const safe = await this.jobForAccount({ userId: current.userId }, jobId);
+      if (!safe) {
+        throw new DomainError(503, "PRIVACY_JOURNAL_UNAVAILABLE", {
+          job_id: jobId,
+        });
+      }
+      return safe;
+    });
+  }
+
   async requestRange(
     workspaceId: string,
     conversationId: string,
