@@ -1,0 +1,71 @@
+# OpenSiteChat completion plan
+
+> **For agentic workers:** Use superpowers:executing-plans with the established one-implementer lease and the owner's local Grok delegation preference. Maintain the existing original-plan ledger. Execute sequentially; do not redispatch completed foundations.
+
+**Goal:** Complete the remaining free self-hosted and free cloud product implementation, operational documentation and measurable acceptance.
+
+**Architecture:** Preserve the existing modular API/worker, role-separated PostgreSQL transactions, privacy journal, ports, React dashboard and Preact widget. Extend committed schema using new numbered migrations, never change committed001–044 checksums.
+
+**Tech Stack:** Existing TypeScript/Node24/Fastify/React/PostgreSQL17 stack and pinned dependencies.
+
+**Authority:** [Implementation spec](../specs/2026-10-11-opensitechat-implementation.md), [product spec](../specs/2026-10-11-opensitechat-design.md), [original plan](2026-10-11-opensitechat-implementation.md), and subsequent owner decisions recorded in the ledger. The owner has delegated decisions and revoked the checkpoint stop. Paid billing remains deferred. Personal Codex/Grok profiles remain engineering-only; application authorization is separate owner configuration.
+
+## Baseline and execution rules
+
+Base3841226: full backend871/871 in126files,645.59s; types/lint/build exit0; frozen379-file runtime inventory verified unchanged. Preserve this evidence and the earlier failures/corrections. Current master delivery is explicitly authorized by AGENTS.md: verified task-owned commits and ordinary push, no force. Use private `/var/tmp` scratch and TMPDIR everywhere. Keep one source/PG/build/browser/native-CLI implementer at a time, and terminate only owned processes.
+
+For each unit: write meaningful behavior tests, observe failure, implement, inspect output and pass focused regression checks; update ledger and docs, commit/push the verified deliverable, proceed immediately. Reserve the complete backend/browser/load runs for completed integration or new broad regressions. Keep native prompts bounded and public-source-only. Review findings must be verified; empty/timeout/turn-exhausted responses are not approval.
+
+## 14A — Complete import core
+
+- [ ] Add0045-portability-import.sql and version-gated private capability/ownership manifest updates.
+- [ ] Admit only the exact validated archive into an empty authorized destination; preserve destination Owner, trusted source pins, idempotency and immutable requested-hash binding.
+- [ ] Persist22-family idmaps/staging; canonical projections and all FK/count/hash checks; bounded actual blob writers and rollback/cleanup receipts.
+- [ ] Activate atomically with quota and invitation intent publication, with fresh membership and rechecked source authority.
+- [ ] Verify interrupted import invisibility/resumption, cancellation, stale fences, corrupt data, actual deletion-journal replay and old-message non-resurrection.
+- [ ] Verify real22-family self-host roundtrip with a genuinely stopped test-owned source and independent mirrored journal. SaaS admission remains unavailable until14D/15; never use a Noop quota to represent production acceptance.
+
+## 14B — Production transfer authority
+
+- [ ] Add0046 transfer capabilities if required; ordinary exports and project transfers are distinct operations.
+- [ ] Hold a project-scoped source write fence BEFORE snapshot, through destination verification/activation; other projects continue. No automatic source erasure.
+- [ ] Provide production local trusted-source authority and explicit remote enrollment using HTTPS, narrow short-lived artifact-bound credentials, DNS/redirect/address restrictions and encrypted destination configuration.
+- [ ] Verify actual source journal origin/ledger/head and exact target/artifact binding; missing or changed authority fails closed.
+- [ ] Fresh source Owner MFA finalizes source disable after verified target import and fresh replay. Operator confirmation is not a fabricated cryptographic remote proof.
+- [ ] Verify crashes/replay/rollback, cross-project denial and independent-journal durability.
+
+## 14C — Wire portability for operators
+
+- [ ] Connect actual service composition and worker lifecycle with the correct pools/quota/source-authority ports; stop retains unresolved writers and owned promises.
+- [ ] Add authenticated streaming upload/export/download/dry-run/import/status/cancel endpoints with schemas, permission/idempotency/size/deletion/reauth rules.
+- [ ] Add EN/RU archive and transfer dashboard flows with progress, validation results and meaningful actions.
+- [ ] Verify actual HTTP and browser upload→dry-run→import→data visibility, streaming aborts, authorization and private-archive cleanup.
+
+## 15 — Free cloud policy
+
+- [ ] Integrate and renumber the existing private draft to0047 only after reviewing/fixing immutable requested-hash replay and actual import seams.
+- [ ] Enforce trusted server-mode policy atomically:1site,2staff including Owner/pending invites,500UTC-month conversations,500MiB live/reserved files,50retained sources,8000retained chunks,90-day retention with existing notice flow. Self-hosted has no licensing quotas.
+- [ ] Integrate conversation create/reopen/idempotency, site/member/invite, attachment and KB allocation/cleanup, import reservations and activation. Client flags cannot establish authority or change mode.
+- [ ] Add usage API/UI and80%/100% warnings, quota fallback and14-day administrative reduction notice.
+- [ ] Verify boundary/concurrent501st, UTC rollover and grace, lock order, reservation replay/unknown writers/actual cleanup and real SaaS→selfhost→SaaS22-family roundtrip.
+
+## 16 — Free cloud onboarding and abuse
+
+- [ ] Review/fix private draft and renumber to0048: tenant-bound maintenance, workspace-first lock order, verified global email before provisioning, pending/active gate separate from privacy lifecycle.
+- [ ] Implement DNS/file proof adapters through safe network primitives; exact origin, one-use30-minute challenge, fresh Admin and atomic activation/revoke.
+- [ ] Apply gate checks to all visitor bootstrap/config/HTTP/realtime/message paths; revocation closes access immediately.
+- [ ] Use validated trusted-proxy resolution and shared two-API HMAC-IP rate counters with24-hour metadata TTL; sessions30/10min/IP/site, conversations10/hour/IP/site and3/hour/visitor, site60/min, messages20/min/session burst5.
+- [ ] Complete signup→site→proof→snippet→test EN/RU UI and deployment configuration, including actual S3 paths. Application AI stays unavailable without its separately configured server profile.
+- [ ] Verify spoofed XFF, abuse before quota consumption, no raw-IP retention, owner isolation, email/proof expiry/replay, two-API concurrency and browser onboarding.
+
+## 17 — Final project acceptance
+
+- [ ] Complete CI/release jobs, environmental schema, OpenAPI coverage, monitoring/incident response, install/upgrade/privacy/API/AI/cloud documentation, license/notice/SBOM.
+- [ ] Run final types/lint/build, full backend, browser/mobile matrix and source-hash verification. AI-outage readiness and real recovery must remain usable.
+- [ ] Rerun the30-minute4CPU/8GiB load gate after integration; preserve raw measurements, failures, crashes, socket recovery and resource values.
+- [ ] Rehearse installation/backup/restore and actual local PITR/WAL recovery; report measured RPO/RTO, not assumed objectives.
+- [ ] Run all permitted real local-CLI engineering evaluations and label dataset/provider/ground-truth limits accurately. Synthetic scores are not production quality or customer pilots.
+- [ ] Independent final Grok and AGY/Claude review of completed scopes; reproduce and correct material findings, rerun appropriate checks and deliver final verified commits/push.
+- [ ] Prepare public release artifacts and explicit release gates. Existing personal profiles cannot be deployed as server credentials. Real customer pilots, legal-entity/hosting/subprocessor claims and live delivery require actual evidence; never invent them. Public publishing authorization remains separate from repository delivery.
+
+All implementation decisions and scope rulings belong in the existing durable ledger. Any necessary refinements preserve the owner's free-first and privacy requirements. Completion means tested behavior and evidence, not checked boxes or the presence of a draft file.
