@@ -45,6 +45,43 @@ export type OperationOptions = {
   signal?: AbortSignal;
   appOwned?: boolean;
 };
+export type ResumePaths = {
+  sourceDirectory: string;
+  hostJournal: string;
+  hostMirror: string;
+};
+async function assertResumeDirectory(input: string) {
+  if (typeof input !== "string" || input === "/" || /[\n\r\0,]/.test(input))
+    throw new OperationError("INVALID_ARGUMENT");
+  if (!input.startsWith("/") || input.endsWith("/") || input.includes("//"))
+    throw new OperationError("INVALID_ARGUMENT");
+  const segments = input.split("/");
+  if (
+    segments[0] !== "" ||
+    segments
+      .slice(1)
+      .some((segment) => segment === "" || segment === "." || segment === "..")
+  )
+    throw new OperationError("INVALID_ARGUMENT");
+  if (resolve(input) !== input) throw new OperationError("INVALID_ARGUMENT");
+  let current = "";
+  for (const segment of segments.slice(1)) {
+    current += `/${segment}`;
+    let info: Awaited<ReturnType<typeof lstat>>;
+    try {
+      info = await lstat(current);
+    } catch {
+      throw new OperationError("INVALID_ARGUMENT");
+    }
+    if (info.isSymbolicLink() || !info.isDirectory())
+      throw new OperationError("INVALID_ARGUMENT");
+  }
+}
+async function assertResumePaths(paths: ResumePaths) {
+  await assertResumeDirectory(paths.sourceDirectory);
+  await assertResumeDirectory(paths.hostJournal);
+  await assertResumeDirectory(paths.hostMirror);
+}
 async function ownedJournalRead(
   runtime: DockerRuntime,
   sourceDirectory: string,
@@ -723,11 +760,13 @@ export async function resumeInstallation(
     sourceRuntime?: QuiescedRuntime;
     executePrivacy?: Parameters<typeof replayIndependentJournal>[0]["execute"];
     readOwnedJournal?: () => Promise<OwnedJournalView>;
+    resumePaths?: ResumePaths;
   } = {},
 ) {
+  if (options.resumePaths) await assertResumePaths(options.resumePaths);
   const config = await readInstallation(directory);
   const prior = await existingState(directory);
-  if (!prior || prior.kind !== "restore" || prior.stage !== "verifying")
+  if (prior?.kind !== "restore" || prior.stage !== "verifying")
     throw new OperationError("INVALID_ARGUMENT");
   const planPath = join(directory, "operations", "privacy-restore.json");
   let planMissing = false;
@@ -741,6 +780,7 @@ export async function resumeInstallation(
     else throw new OperationError("VERIFICATION_FAILED");
   }
   if (planMissing) {
+    if (options.resumePaths) throw new OperationError("INVALID_ARGUMENT");
     const lock = await acquireOperationLock(join(directory, "operations"));
     let db: PostgresOperations | undefined;
     try {
@@ -769,6 +809,13 @@ export async function resumeInstallation(
   ) as PrivacyPins & { schema_version: number; source_directory: string };
   if (saved.schema_version !== 1 || !saved.source_directory)
     throw new OperationError("VERIFICATION_FAILED");
+  if (
+    options.resumePaths &&
+    (options.resumePaths.sourceDirectory !== saved.source_directory ||
+      options.resumePaths.hostJournal !== saved.hostJournal ||
+      options.resumePaths.hostMirror !== saved.hostMirror)
+  )
+    throw new OperationError("INVALID_ARGUMENT");
   const pins: PrivacyPins = {
     hostJournal: saved.hostJournal,
     hostMirror: saved.hostMirror,
@@ -936,7 +983,12 @@ async function main() {
       "--privacy-required-from",
     ],
     upgrade: ["--installation", "--image", "--backup-output"],
-    resume: ["--installation"],
+    resume: [
+      "--installation",
+      "--source-installation",
+      "--privacy-journal",
+      "--privacy-journal-mirror",
+    ],
   };
   if (
     !command ||
@@ -984,10 +1036,8 @@ async function main() {
       const requiredFrom = values["--privacy-required-from"];
       const origin = values["--privacy-origin-id"];
       if (
-        journal ||
-        mirror ||
-        requiredFrom ||
-        (origin && !(journal && mirror && requiredFrom))
+        (journal || mirror || requiredFrom || origin) &&
+        !(journal && mirror && requiredFrom)
       )
         throw new OperationError("INVALID_ARGUMENT");
       completed = await install(
@@ -1010,11 +1060,28 @@ async function main() {
             : {}),
         },
       );
-    } else if (command === "resume")
+    } else if (command === "resume") {
+      const sourceDirectory = values["--source-installation"];
+      const hostJournal = values["--privacy-journal"];
+      const hostMirror = values["--privacy-journal-mirror"];
+      const resumeCount = [sourceDirectory, hostJournal, hostMirror].filter(
+        (value) => value !== undefined,
+      ).length;
+      if (resumeCount !== 0 && resumeCount !== 3)
+        throw new OperationError("INVALID_ARGUMENT");
       completed = await resumeInstallation(resolve(need("--installation")), {
         signal: abort.signal,
+        ...(resumeCount === 3
+          ? {
+              resumePaths: {
+                sourceDirectory: sourceDirectory!,
+                hostJournal: hostJournal!,
+                hostMirror: hostMirror!,
+              },
+            }
+          : {}),
       });
-    else {
+    } else {
       const privacyNames = [
         "--source-installation",
         "--privacy-journal",

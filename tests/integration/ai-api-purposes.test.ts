@@ -117,12 +117,28 @@ test.each(["rephrase", "translate", "summary"] as const)(
     expect(response.statusCode).toBe(202);
     const id = response.json().id;
     await f.ai.execute(f.owner.actor.workspaceId, id);
-    const result = await app.inject({
+    let result = await app.inject({
       method: "GET",
       url: `${f.base}/ai/runs/${id}`,
       headers: f.headers,
     });
     expect(result.statusCode).toBe(200);
+    // The application's background worker may already own this execution.
+    // A 202 response promises asynchronous completion, not an immediate result.
+    await expect
+      .poll(
+        async () => {
+          result = await app.inject({
+            method: "GET",
+            url: `${f.base}/ai/runs/${id}`,
+            headers: f.headers,
+          });
+          expect(result.statusCode).toBe(200);
+          return result.json().state;
+        },
+        { timeout: 5_000, interval: 20 },
+      )
+      .toBe("succeeded");
     expect(result.json()).toMatchObject({
       state: "succeeded",
       purpose,

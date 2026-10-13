@@ -1,0 +1,13 @@
+# Workspace archive implementation status
+
+Workspace portability currently exists as tested domain services and PostgreSQL/storage adapters. It is not yet a dashboard action, HTTP endpoint or automatically started worker. Do not advertise a usable end-to-end migration flow from this checkpoint. For backup of a complete installation, use [backup and restore](backup.md).
+
+`PortabilityService` exposes export request/status/cancel/download and an explicit `tick` worker entry. `UploadService` stages a private archive; validation checks the ZIP, all 22 entity families, IDs, foreign keys, scope, sizes and hashes. Construct these services only in a trusted composition root with the appropriate role-separated pools, private spool storage, self-host quota port and operator-trusted journal pins. Archive claims alone do not establish trusted source history. The adapters create no pools and borrow no personal CLI credentials.
+
+An export pins its source history, captures a repeatable-read snapshot, writes a private ZIP and verifies its contents before recording a job-role publication receipt. Tenant publication commits quota and download authority together. Crash recovery rechecks and publishes the existing verified object using the newly claimed fence; it does not create a second archive. Download requires a fresh active admin membership and a completed, unexpired ready object. Cancelling, losing admin rights or finding corrupt bytes blocks publication/download. Cleanup removes owned objects before releasing temporary capacity.
+
+The manifest archive ID is the object UUID rather than the job UUID. It preserves source snapshot microseconds. Authentication/session records, CLI profiles and server credentials are excluded from the portable entity schema. Temporary storage has a finite 10 GiB self-host protocol budget by default; ZIP entry count, expansion ratio, line size and total expanded size are additionally bounded. These are resource limits and do not enable billing.
+
+Shutdown must await `stop()`. A pending-operation timeout is an error, not permission to destroy borrowed pools or declare all writers terminated; keep the owning process/resources available until its promises settle. An unknown writer continues to occupy capacity until actual termination/cleanup is proven.
+
+Importer materialization/activation, production route/worker/UI wiring and source-project transfer gates remain to be implemented. SaaS-specific quota admission stays unavailable until its real policy adapter exists. The owner's current instruction is to stop after this checkpoint; paid functionality remains deferred. See [evidence and review resolution](../acceptance/task14-archive-validation-checkpoint/report.md).

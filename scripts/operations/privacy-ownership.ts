@@ -77,6 +77,114 @@ const AI_COMPLETION_FUNCTIONS: readonly PrivacyFunction[] = [
   ),
 ];
 
+const PORTABILITY_FUNCTIONS: readonly PrivacyFunction[] = [
+  fn("public.portability_cancel_validation(uuid, uuid, text)", true),
+  fn("public.portability_validation_fail(uuid, integer, text)", true),
+  fn(
+    "public.portability_request_validation(uuid, text, uuid, uuid, text, text)",
+    true,
+  ),
+  fn("public.portability_import_worker_context(uuid, integer)", true),
+  fn(
+    "public.portability_complete_validation(uuid, integer, jsonb, jsonb)",
+    true,
+  ),
+  fn("public.claim_portability_job()", true),
+  fn("public.portability_export_capture_stamp()", true),
+  fn("public.portability_export_drop_workspace_provenance()", true),
+  fn("public.portability_revoke_exports()", true),
+  fn("public.portability_validation_ref_guard()", true),
+  fn("public.privacy_purge_core42(uuid, integer)", true),
+  fn("public.privacy_settle_quiesced_writers_core42(uuid)", true),
+  fn("public.portability_job_current(uuid, integer)", true),
+  fn("public.portability_heartbeat(uuid, integer)", true),
+  fn(
+    "public.portability_request_job(text, text, text, uuid, uuid, text, uuid[])",
+    true,
+  ),
+  fn("public.portability_job_status(uuid, uuid, text)", true),
+  fn(
+    "public.portability_register_writer(uuid, integer, uuid, uuid, text, uuid, text)",
+    true,
+  ),
+  fn("public.portability_writer_terminal(uuid, integer, uuid, uuid)", true),
+  fn("public.portability_writer_unknown(uuid, integer, uuid, uuid)", true),
+  fn("public.portability_pending_objects(uuid, integer)", true),
+  fn("public.portability_object_done(uuid, integer, text)", true),
+  fn("public.portability_quota_admitted(uuid, uuid, bigint)", true),
+  fn("public.portability_prepare_upload(uuid, uuid, text, text, text)", true),
+  fn(
+    "public.portability_admit_upload(uuid, uuid, text, uuid, bigint, uuid, uuid, uuid)",
+    true,
+  ),
+  fn(
+    "public.portability_complete_upload(uuid, integer, uuid, text, uuid, text, bigint)",
+    true,
+  ),
+  fn("public.portability_abort_upload(uuid, integer, uuid, uuid)", true),
+  fn(
+    "public.portability_export_core_page(uuid, integer, text, uuid, integer)",
+    true,
+  ),
+  fn(
+    "public.portability_export_history_page(uuid, integer, text, text, integer)",
+    true,
+  ),
+  fn(
+    "public.portability_export_knowledge_page(uuid, integer, text, text, integer)",
+    true,
+  ),
+  fn("public.portability_json_canonical(jsonb)", true),
+  fn(
+    "public.portability_export_bind_source(uuid, text, text, uuid, text, bigint, jsonb, text, uuid[])",
+    true,
+  ),
+  fn(
+    "public.portability_export_stage_row(uuid, integer, text, bigint, text, uuid, text, bigint, jsonb, text, integer, text, integer)",
+    true,
+  ),
+  fn(
+    "public.portability_export_snapshot_finish(uuid, integer, jsonb, integer)",
+    true,
+  ),
+  fn(
+    "public.portability_export_staged_page(uuid, integer, text, bigint, uuid, text, integer)",
+    true,
+  ),
+  fn("public.portability_export_job_metadata(uuid, integer, uuid, text)", true),
+  fn("public.portability_configure_temp_budget(bigint)", true),
+  fn("public.portability_selfhost_quota_up_to(uuid, text, bigint, text)", true),
+  fn("public.portability_selfhost_quota_bind(uuid, uuid, text)", true),
+  fn("public.portability_selfhost_quota_commit(uuid, uuid, bigint)", true),
+  fn("public.portability_selfhost_quota_release(uuid, uuid)", true),
+  fn("public.portability_quota_dimensions(jsonb)", true),
+  fn("public.portability_selfhost_quota_preview(jsonb)", true),
+  fn("public.portability_selfhost_quota_reserve(uuid, jsonb, text)", true),
+  fn(
+    "public.portability_export_pin_source(uuid, integer, uuid, uuid, timestamptz, numeric, text, uuid)",
+    true,
+  ),
+  fn(
+    "public.portability_export_record_verified(uuid, integer, uuid, uuid, uuid, text, bigint)",
+    true,
+  ),
+  fn("public.portability_export_publish(uuid, integer, uuid, text)", true),
+  fn("public.portability_completed_export_proof(uuid, uuid, text)", true),
+  fn("public.portability_export_download(uuid, uuid, text)", true),
+  fn("public.portability_export_publication_context(uuid, integer)", true),
+  fn("public.portability_export_fail(uuid, integer, text)", true),
+  fn("public.portability_export_worker_context(uuid, integer)", true),
+  fn(
+    "public.portability_request_export(text, text, uuid, uuid, text, uuid[], boolean)",
+    true,
+  ),
+  fn("public.portability_export_start(uuid, integer)", true),
+  fn("public.portability_cancel_export(uuid, uuid, text)", true),
+  fn("public.portability_expired_exports(integer)", true),
+  fn("public.portability_expire_export(uuid)", true),
+  fn("public.portability_export_cleanup(uuid, integer)", true),
+];
+
 async function approvedFunctions(
   client: PoolClient,
 ): Promise<readonly PrivacyFunction[]> {
@@ -84,9 +192,17 @@ async function approvedFunctions(
     "SELECT 1 FROM public.schema_migrations WHERE version=$1",
     ["0043-ai-disabled-completion.sql"],
   );
-  return migration.rowCount === 1
-    ? [...FUNCTIONS, ...AI_COMPLETION_FUNCTIONS]
-    : FUNCTIONS;
+  const approved =
+    migration.rowCount === 1
+      ? [...FUNCTIONS, ...AI_COMPLETION_FUNCTIONS]
+      : [...FUNCTIONS];
+  const portability = await client.query(
+    "SELECT 1 FROM public.schema_migrations WHERE version=$1",
+    ["0044-portability.sql"],
+  );
+  return portability.rowCount === 1
+    ? [...approved, ...PORTABILITY_FUNCTIONS]
+    : approved;
 }
 
 function fn(signature: string, securityDefiner: boolean): PrivacyFunction {
@@ -377,6 +493,48 @@ export async function restoreQueueSchemaOwner(pool: Pool): Promise<void> {
   });
 }
 
+async function assertPrivacyRelations(
+  client: PoolClient,
+  assign: boolean,
+): Promise<void> {
+  const migrated = await client.query(
+    "SELECT 1 FROM public.schema_migrations WHERE version=$1",
+    ["0044-portability.sql"],
+  );
+  if (migrated.rowCount !== 1) return;
+  const relation = await client.query<{
+    owner: string;
+    relkind: string;
+    relrowsecurity: boolean;
+    relforcerowsecurity: boolean;
+  }>(
+    `SELECT pg_catalog.pg_get_userbyid(c.relowner) AS owner,
+            c.relkind, c.relrowsecurity, c.relforcerowsecurity
+     FROM pg_catalog.pg_class c
+     JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+     WHERE n.nspname='public' AND c.relname='portability_export_provenance'`,
+  );
+  const row = relation.rows[0];
+  if (
+    relation.rowCount !== 1 ||
+    row === undefined ||
+    row.relkind !== "r" ||
+    !row.relrowsecurity ||
+    !row.relforcerowsecurity
+  )
+    fail();
+  if (!assign) {
+    if (row.owner !== ROLE) fail();
+    return;
+  }
+  // pg_restore --no-owner leaves this table owned by the recovery operator.
+  // Restore only this version-gated relation, never arbitrary archive names.
+  await client.query(
+    "ALTER TABLE public.portability_export_provenance OWNER TO osc_privacy",
+  );
+  await assertPrivacyRelations(client, false);
+}
+
 export async function restorePrivacyFunctionOwners(pool: Pool): Promise<void> {
   await withRoleTransaction(pool, async (client) => {
     await assertPrivacyRoleIsolated(client, true);
@@ -384,6 +542,7 @@ export async function restorePrivacyFunctionOwners(pool: Pool): Promise<void> {
     if (mode === "partial") fail();
     if (mode === "legacy") return;
     await assertFunctions(client, true);
+    await assertPrivacyRelations(client, true);
     await assertPrivacyRoleIsolated(client, true);
   });
 }
@@ -395,5 +554,6 @@ export async function verifyPrivacyFunctionOwners(pool: Pool): Promise<void> {
     await assertPrivacyRoleIsolated(client, mode === "current");
     if (mode === "legacy") return;
     await assertFunctions(client, false);
+    await assertPrivacyRelations(client, false);
   });
 }
