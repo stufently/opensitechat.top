@@ -1,0 +1,84 @@
+{
+  "scope": "import core and expanded privacy/portability regression; not full project release",
+  "regression": {
+    "argv": [
+      "bash",
+      "scripts/private-runtime.sh",
+      "node_modules/.bin/vitest",
+      "run",
+      "tests/portability",
+      "tests/integration/privacy-accounting.test.ts",
+      "tests/integration/privacy-anonymous-api.test.ts",
+      "tests/integration/privacy-api.test.ts",
+      "tests/integration/privacy-barriers.test.ts",
+      "tests/integration/privacy-deletion.test.ts",
+      "tests/integration/privacy-dispatch.test.ts",
+      "tests/integration/privacy-operations.test.ts",
+      "tests/integration/privacy-portability.test.ts",
+      "tests/integration/privacy-purge.test.ts",
+      "tests/integration/privacy-queue.test.ts",
+      "tests/integration/privacy-realtime.test.ts",
+      "tests/integration/privacy-restore.test.ts",
+      "tests/integration/privacy-retention.test.ts",
+      "tests/integration/privacy-runtime.test.ts",
+      "tests/integration/privacy-tombstone-abort.test.ts",
+      "tests/integration/privacy-tombstone-store.test.ts",
+      "tests/integration/privacy-writers.test.ts",
+      "tests/privacy-worker-stop.test.ts",
+      "tests/privacy-retirement-resume.test.ts"
+    ],
+    "exit_code": 0,
+    "seconds": 261.51,
+    "testsPassed": 225,
+    "filesPassed": 41,
+    "vitestSeconds": 261.04
+  },
+  "correctedQuotaFixtures": {
+    "argv": [
+      "bash",
+      "scripts/private-runtime.sh",
+      "node_modules/.bin/vitest",
+      "run",
+      "tests/portability/selfhost-quota-complete.integration.test.ts",
+      "tests/portability/selfhost-quota-adapter.integration.test.ts"
+    ],
+    "exit_code": 0,
+    "seconds": 14.51,
+    "testsPassed": 12,
+    "filesPassed": 2
+  },
+  "checks": {
+    "types": {
+      "argv": [
+        "bash",
+        "scripts/private-runtime.sh",
+        "node_modules/.bin/tsc",
+        "--noEmit"
+      ],
+      "exit_code": 0,
+      "seconds": 1.72
+    },
+    "lint": {
+      "argv": [
+        "bash",
+        "scripts/private-runtime.sh",
+        "node_modules/.bin/biome",
+        "check",
+        "."
+      ],
+      "exit_code": 0,
+      "seconds": 0.34
+    },
+    "build": {
+      "argv": [
+        "bash",
+        "scripts/private-runtime.sh",
+        "node_modules/.bin/tsx",
+        "scripts/build.ts"
+      ],
+      "exit_code": 0,
+      "seconds": 1.74
+    }
+  },
+  "sourceManifestSha256": "f9c9867a8eb1fe99727ad95b12172b8ebf90d3006252147a364b0bf5fc57f638"
+}

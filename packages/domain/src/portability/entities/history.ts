@@ -725,7 +725,11 @@ function projectInvite(
       workspace_id: workspaceId,
       email: textPoints(read(raw, "email"), UNBOUNDED_TEXT, 1),
       role: inviteRole(read(raw, "role")),
-      display_name: null,
+      display_name:
+        raw.portable_display_name === undefined ||
+        raw.portable_display_name === null
+          ? null
+          : textPoints(raw.portable_display_name, 120, 1),
       created_at: createdAt,
     },
   };

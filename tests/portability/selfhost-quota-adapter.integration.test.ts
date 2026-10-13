@@ -364,7 +364,7 @@ test("one importing transaction reserves, binds, and commits the same import id"
   await useDatabase(async (db) => {
     const actor = (await db.member("owner")).actor;
     const quota = new SelfhostProtocolQuota();
-    await configureBudget(db, actor.workspaceId, 1024);
+    await configureBudget(db, actor.workspaceId, 1048576);
     const jobId = await requestImport(db, actor);
     const dimensions = importDimensions();
     const archiveHash = digest(`import:${jobId}`);
@@ -420,7 +420,8 @@ test("one importing transaction reserves, binds, and commits the same import id"
     );
     expect(held.rows[0]!).toEqual({
       quota_reservation_id: first.id,
-      temporary_byte_cap: null,
+      // Quota commit alone is not a verified physical ownership transfer.
+      temporary_byte_cap: "1048576",
       quota_state: "committed",
       actual_bytes: "100",
       materialized: "1048576",
@@ -432,7 +433,7 @@ test("a thrown reserve rolls the import hold back and a later reserve can commit
   await useDatabase(async (db) => {
     const actor = (await db.member("owner")).actor;
     const quota = new SelfhostProtocolQuota();
-    await configureBudget(db, actor.workspaceId, 1024);
+    await configureBudget(db, actor.workspaceId, 1048576);
     const jobId = await requestImport(db, actor);
     const dimensions = importDimensions();
     const archiveHash = digest(`rollback:${jobId}`);

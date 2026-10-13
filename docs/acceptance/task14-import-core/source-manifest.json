@@ -1,0 +1,29 @@
+{
+  "scope": "standalone import core; production source authority/API/UI and SaaS acceptance excluded",
+  "baseCommit": "cc615492eb738ae5196a07c7bd525a69c7ea49e8",
+  "sourceFiles": {
+    "packages/adapters/src/portability/import-runner.ts": "0114c4c200f053eebd0c377f09bc8bd038523804192bd0b111d570b33e124a0c",
+    "packages/db/migrations/0045-portability-import.sql": "78e20ddea68b9ff32c943240999dd8eba68ac2a8c68dcd9cf485ca9ae376512a",
+    "packages/domain/src/portability/entities/history.ts": "8f2d48bb48fba19f50c3f102b8c36e2ab7c1e56253521a8e0bf6b1d1fb0145d5",
+    "packages/domain/src/ports/migration-authority.ts": "45808dae68cc0b8c789b5c1ad4851a0b4aadb11bfebcb8bc204a53440a693ba0",
+    "scripts/operations/privacy-ownership.ts": "6d82c9cd5701140a27fdcae8895255c0d43d0efac31d895da59c728b73b80369",
+    "tests/portability/function-ownership.integration.test.ts": "09ec8457507725c5ed4cd3424d724a73e53f14f82724cf8dbab6444555db6670",
+    "tests/portability/import-core/activation-fixture.ts": "438304df80da3e0e0a5a73c323b5d89c12a4aaa273f4513ccd1ea4d0f93d1c8a",
+    "tests/portability/import-core/activation.test.ts": "f0db251b999ec26d8ad4f5cb8ffd45140650e3da28fd04e3518e9924d4a99fd4",
+    "tests/portability/import-core/admission.test.ts": "1d130f3ebb4f6174eeeec840ab3bc31a5d8f545324bf6ffe00bafdd00d233581",
+    "tests/portability/import-core/capacity.test.ts": "f7b2657462984b7d06860b9cdfe58af8c19dd62683712a8f6c0613dccb337c33",
+    "tests/portability/import-core/fixture.ts": "fab6937d7e86e44a68a6175b07a614e2cbc5deee1833b9bd6a4916279df4a128",
+    "tests/portability/import-core/freeze.test.ts": "000fccebbb62fb7f5175f995a11927be88b2ce4c9712caca52e99b6215418302",
+    "tests/portability/import-core/full-catalog-fixture.ts": "15e6f0713ddea800c10fb02a551853d963d195ce6e42f071f12ded6bf8323a45",
+    "tests/portability/import-core/history-display.test.ts": "d2da293a0518fb018989bb6567ff7525f1dcd32af23698ed18a55a3e21b27f65",
+    "tests/portability/import-core/materializer.test.ts": "40b98500b58196b86530c5986d8a08e6e9c2ee36041ba9733efb5251dbc49b4c",
+    "tests/portability/import-core/replay.test.ts": "61836bf21beaaf9e947aa138247b4ca5badbcbd4c1dcb44c82ccbb4a55a425a2",
+    "tests/portability/import-core/runner.test.ts": "613c2006d8532a326d70e8211b352f40853f3627a7b5346762e43dff191443e6",
+    "tests/portability/import-core/semantic-roundtrip.ts": "104f0238498fe9c0ccd283580ea92fa39140cb7cde78fbac4c2ad32d484c3c23",
+    "tests/portability/import-core/staging.test.ts": "066669a70b5e5cf725d395027e77cc2b7604f89e772805f932e05b79f3820f6e",
+    "tests/portability/selfhost-quota-adapter.integration.test.ts": "92d7c3dfdbade3bc1ede161af9dbf68ffc224bf8cd1eed8a7890163684b25bf8",
+    "tests/portability/selfhost-quota-complete.integration.test.ts": "53d7b9152e51553eef267eacfaa1b8975f0bb24116bda8f993138ccd623087f6"
+  },
+  "releasedMigrationsChecked": 44,
+  "releasedMigrationsChanged": []
+}

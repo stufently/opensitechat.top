@@ -81,3 +81,7 @@ Fresh final backend 871/871 in 126 files PASS 645.59s; types/lint/build/diff/she
 
 
 2026-10-13: владелец поручил самостоятельно завершить проект целиком; прежняя остановка отменена. Работа возобновлена последовательно с полноценного импорта. Проверенные этапы выше остаются историческими результатами; новые задачи будут закрываться только после фактических проверок. Платежи отложены, личные CLI-профили используются только для инженерных проверок. Подробный порядок: [план завершения](../superpowers/plans/2026-10-13-opensitechat-completion.md).
+
+2026-10-13 Import core: миграция0045, скрытая загрузка22семейств, атомарное включение с квотой, физические файлы и продолжение после replay удалений реализованы. Все существующие Owner/Admin сохраняются; исторические акторы не получают доступ. Проверены реальныйZIP/PostgreSQL semantic roundtrip и test-owned stopped-runtime authority с независимыми mirrored journals. Production authority, cancellation orchestration, HTTP/worker/UI и облачные квоты остаются следующими блоками.
+
+Свежие проверки:35/35 core+restore79.15s; после исправления трёх устаревших quota fixtures —225/225 расширенных privacy/portability tests в41файле261.04s; types/lint/build exit0. Линтер28warnings/21infos. Grok scoped review без блокеров; AGY/Claude substantive review с проверенным disposition, без ложного общего approval. [Evidence](task14-import-core/report.md), [21-file source manifest](task14-import-core/source-manifest.json). Миграции001–044 не изменены. Полный release gate ещё не завершён.

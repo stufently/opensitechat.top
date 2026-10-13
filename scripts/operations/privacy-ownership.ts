@@ -185,6 +185,50 @@ const PORTABILITY_FUNCTIONS: readonly PrivacyFunction[] = [
   fn("public.portability_export_cleanup(uuid, integer)", true),
 ];
 
+const IMPORT_FUNCTIONS: readonly PrivacyFunction[] = [
+  fn("public.portability_import_target_empty(uuid)", true),
+  fn("public.portability_prepare_import(uuid, uuid, uuid, text, text)", true),
+  fn("public.portability_import_timestamp(text)", true),
+  fn("public.portability_import_admit(uuid, integer, jsonb)", true),
+  fn("public.portability_import_resolve(uuid, integer, text, text)", true),
+  fn(
+    "public.portability_import_stage(uuid, integer, text, bigint, jsonb)",
+    true,
+  ),
+  fn("public.portability_import_map_target(uuid, text, text)", true),
+  fn("public.portability_import_remap_event(uuid, jsonb)", true),
+  fn("public.portability_import_materialize(uuid, integer)", true),
+  fn("public.portability_import_seal(uuid, integer, text)", true),
+  fn(
+    "public.portability_import_activate(uuid, integer, uuid, uuid, text)",
+    true,
+  ),
+  fn("public.portability_import_quota_committed(uuid, uuid, bigint)", true),
+  fn("public.portability_import_completion_guard()", true),
+  fn(
+    "public.portability_import_bind_attachment(uuid, integer, text, uuid, text, bigint)",
+    true,
+  ),
+  fn("public.portability_export_timestamp(timestamptz)", true),
+  fn("public.portability_import_context(uuid, integer)", true),
+  fn("public.portability_import_finish_stage(uuid, integer, text)", true),
+  fn(
+    "public.portability_import_rows(uuid, integer, text, bigint, integer)",
+    true,
+  ),
+  fn(
+    "public.portability_import_register_attachment(uuid, integer, text, uuid, uuid, uuid, text)",
+    true,
+  ),
+  fn("public.portability_import_refresh_authority(uuid, integer, jsonb)", true),
+  fn("public.portability_import_mapped_intent_id(uuid, uuid, uuid)", true),
+  fn(
+    "public.portability_import_associate_intent(uuid, integer, jsonb, jsonb)",
+    true,
+  ),
+  fn("public.portability_import_replayed(uuid, integer, uuid)", true),
+];
+
 async function approvedFunctions(
   client: PoolClient,
 ): Promise<readonly PrivacyFunction[]> {
@@ -200,9 +244,17 @@ async function approvedFunctions(
     "SELECT 1 FROM public.schema_migrations WHERE version=$1",
     ["0044-portability.sql"],
   );
-  return portability.rowCount === 1
-    ? [...approved, ...PORTABILITY_FUNCTIONS]
-    : approved;
+  const withPortability =
+    portability.rowCount === 1
+      ? [...approved, ...PORTABILITY_FUNCTIONS]
+      : approved;
+  const imports = await client.query(
+    "SELECT 1 FROM public.schema_migrations WHERE version=$1",
+    ["0045-portability-import.sql"],
+  );
+  return imports.rowCount === 1
+    ? [...withPortability, ...IMPORT_FUNCTIONS]
+    : withPortability;
 }
 
 function fn(signature: string, securityDefiner: boolean): PrivacyFunction {

@@ -13,12 +13,10 @@ import {
 } from "./helpers/export-provenance-fixture.js";
 
 /**
- * Completes the temporary self-host quota feature.
- * preview and reserve are not installed yet: a live 42883 is the expected red.
- * Bind and commit still require lifecycle active for every kind. An import job
- * in importing must pass, and upload/export must stay 42501. The import row used
- * for that lifecycle check is fixture-seeded protocol metadata, not a reserve
- * and not an admission proof. Production reserve cases call the new function.
+ * Exercises the current self-host technical storage budget. Import staging
+ * consumes capacity separately from its uploaded ZIP. Import bind/commit may
+ * run while importing; upload/export stay refused. Fixture-seeded metadata is
+ * not an admission proof; actual reserve cases call the production capability.
  */
 
 const TEN_MIB = 10 * 1024 * 1024;
@@ -546,7 +544,7 @@ test("exact reserve takes the full temporary bytes or refuses", async () => {
   });
 }, 120_000);
 
-test("import reserve records materialized bytes without charging temporary budget", async () => {
+test("import reserve holds staged files separately and enforces shared temporary capacity", async () => {
   await useDatabase(async (db) => {
     const actor = (await db.member("owner")).actor;
     await configureBudget(db, actor.workspaceId, TEN_MIB);
@@ -557,6 +555,21 @@ test("import reserve records materialized bytes without charging temporary budge
     const dimensions = importDimensions(String(5 * ONE_MIB));
     const hash = hex64(`import:${importJob}`);
 
+    await expect(
+      reserveExact(db, actor, importJob, dimensions, hash),
+    ).rejects.toMatchObject({
+      code: "P0001",
+      message: "insufficient_capacity",
+    });
+    expect(await jobHold(db, importJob)).toEqual({
+      quota_reservation_id: null,
+      temporary_byte_cap: null,
+      state: null,
+      materialized: null,
+    });
+    expect(await heldBytes(db)).toBe(String(EIGHT_MIB));
+
+    await configureBudget(db, actor.workspaceId, 16 * ONE_MIB);
     const reservedId = await reserveExact(
       db,
       actor,
@@ -569,11 +582,11 @@ test("import reserve records materialized bytes without charging temporary budge
     );
     expect(await jobHold(db, importJob)).toEqual({
       quota_reservation_id: reservedId,
-      temporary_byte_cap: null,
+      temporary_byte_cap: String(5 * ONE_MIB),
       state: "reserved",
       materialized: String(5 * ONE_MIB),
     });
-    expect(await heldBytes(db)).toBe(String(EIGHT_MIB));
+    expect(await heldBytes(db)).toBe(String(EIGHT_MIB + 5 * ONE_MIB));
 
     await expect(
       reserveExact(
@@ -587,7 +600,7 @@ test("import reserve records materialized bytes without charging temporary budge
     expect(await jobHold(db, uploadJob)).toMatchObject({
       temporary_byte_cap: String(EIGHT_MIB),
     });
-    expect(await heldBytes(db)).toBe(String(EIGHT_MIB));
+    expect(await heldBytes(db)).toBe(String(EIGHT_MIB + 5 * ONE_MIB));
   });
 }, 120_000);
 

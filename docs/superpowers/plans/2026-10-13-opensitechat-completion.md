@@ -18,12 +18,12 @@ For each unit: write meaningful behavior tests, observe failure, implement, insp
 
 ## 14A — Complete import core
 
-- [ ] Add0045-portability-import.sql and version-gated private capability/ownership manifest updates.
-- [ ] Admit only the exact validated archive into an empty authorized destination; preserve destination Owner, trusted source pins, idempotency and immutable requested-hash binding.
-- [ ] Persist22-family idmaps/staging; canonical projections and all FK/count/hash checks; bounded actual blob writers and rollback/cleanup receipts.
-- [ ] Activate atomically with quota and invitation intent publication, with fresh membership and rechecked source authority.
+- [x] Add0045-portability-import.sql and version-gated private capability/ownership manifest updates.
+- [x] Admit only the exact validated archive into an empty authorized destination; preserve destination Owner, trusted source pins, idempotency and immutable requested-hash binding.
+- [x] Persist22-family idmaps/staging; canonical projections and all FK/count/hash checks; bounded actual blob writers and rollback/cleanup receipts.
+- [x] Activate atomically with quota and invitation intent publication, with fresh membership and rechecked source authority.
 - [ ] Verify interrupted import invisibility/resumption, cancellation, stale fences, corrupt data, actual deletion-journal replay and old-message non-resurrection.
-- [ ] Verify real22-family self-host roundtrip with a genuinely stopped test-owned source and independent mirrored journal. SaaS admission remains unavailable until14D/15; never use a Noop quota to represent production acceptance.
+- [x] Verify real22-family self-host roundtrip with a genuinely stopped test-owned source and independent mirrored journal. This is the core workspace/process harness; production cross-installation authority remains14B. SaaS admission remains unavailable until14D/15; never use a Noop quota to represent production acceptance.
 
 ## 14B — Production transfer authority
 
