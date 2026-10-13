@@ -1,4 +1,4 @@
-import { StrictMode, useState, useEffect } from "react";
+import { StrictMode, useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   QueryClient,
@@ -15,6 +15,8 @@ import {
   Navigate,
   useNavigate,
   useSearchParams,
+  useLocation,
+  useParams,
 } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -37,6 +39,11 @@ import { FactorChallenge, SecurityPage, SecurityBoundary } from "./security.js";
 import { KnowledgePage, Copilot } from "./knowledge.js";
 import { ReportsPage } from "./features/reports/index.js";
 import { EngagementEditor } from "./features/sites/engagement.js";
+import {
+  PrivacyPage,
+  DeleteVisitorAction,
+  AccountDeletionJob,
+} from "./privacy.js";
 import { SetupStatus, type SetupStatusValue } from "./features/setup/status.js";
 import { TemplatesPage, TemplatePreview } from "./features/templates/index.js";
 import { ContactEditor } from "./features/contacts/panel.js";
@@ -52,8 +59,35 @@ import {
 import i18n from "./i18n.js";
 import { api, post, ApiError } from "./api.js";
 import "./style.css";
+
+function isAbortError(error: unknown) {
+  return (
+    (typeof DOMException !== "undefined" &&
+      error instanceof DOMException &&
+      error.name === "AbortError") ||
+    (error instanceof Error && error.name === "AbortError")
+  );
+}
+
+function abortError() {
+  return new DOMException("Aborted", "AbortError");
+}
+
+function isDecimal(value: unknown): value is string {
+  return typeof value === "string" && /^\d+$/.test(value);
+}
+
+function isEpoch(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
 const client = new QueryClient({
-  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true } },
+  defaultOptions: {
+    queries: {
+      retry: (failureCount, error) => !isAbortError(error) && failureCount < 1,
+      refetchOnWindowFocus: true,
+    },
+  },
 });
 type Workspace = {
   id: string;
@@ -62,6 +96,7 @@ type Workspace = {
   membership_id: string;
 };
 type Conversation = {
+  visitor_id?: string;
   id: string;
   site_id: string;
   version: number;
@@ -96,6 +131,7 @@ function Language() {
 }
 function ErrorNotice({ error }: { error: unknown }) {
   const { t } = useTranslation();
+  if (isAbortError(error)) return null;
   if (!error) return null;
   return (
     <div className="error" role="alert">
@@ -105,6 +141,10 @@ function ErrorNotice({ error }: { error: unknown }) {
       <small>{error instanceof Error ? error.message : ""}</small>
     </div>
   );
+}
+function DeletionJobRoute() {
+  const { jobId = "" } = useParams();
+  return <AccountDeletionJob jobId={jobId} />;
 }
 function App() {
   const { t } = useTranslation();
@@ -285,6 +325,7 @@ function Auth({
 }
 function Shell({ user }: { user: { name: string; email: string } }) {
   const { t } = useTranslation();
+  const routerLocation = useLocation();
   const [search, setSearch] = useSearchParams();
   const workspaces = useQuery({
       queryKey: ["workspaces"],
@@ -307,6 +348,23 @@ function Shell({ user }: { user: { name: string; email: string } }) {
       localStorage.setItem("osc:workspace", linkedWorkspace);
     }
   }, [linkedWorkspace, workspaces.data]);
+  const jobRoute = /^\/deletion-jobs\/[^/]+$/.test(routerLocation.pathname);
+  if (jobRoute) {
+    return (
+      <main className="main">
+        <Routes>
+          <Route path="/deletion-jobs/:jobId" element={<DeletionJobRoute />} />
+        </Routes>
+      </main>
+    );
+  }
+  if (!w && routerLocation.pathname === "/security" && !workspaces.isLoading) {
+    return (
+      <main className="main">
+        <SecurityPage />
+      </main>
+    );
+  }
   if (!w)
     return (
       <main className="loading">
@@ -376,6 +434,12 @@ function Shell({ user }: { user: { name: string; email: string } }) {
               {i18n.language.startsWith("ru") ? "Интеграции" : "Integrations"}
             </NavLink>
           )}
+          {(w.role === "owner" || w.role === "admin") && (
+            <NavLink to="/privacy">
+              <Lock size={19} />
+              {i18n.language.startsWith("ru") ? "Приватность" : "Privacy"}
+            </NavLink>
+          )}
           <NavLink to="/security">
             <Lock size={19} />
             {i18n.language.startsWith("ru")
@@ -425,6 +489,17 @@ function Shell({ user }: { user: { name: string; email: string } }) {
       <main className="main">
         <Routes>
           <Route path="/security" element={<SecurityPage />} />
+          <Route path="/deletion-jobs/:jobId" element={<DeletionJobRoute />} />
+          <Route
+            path="/privacy"
+            element={
+              w.role === "owner" || w.role === "admin" ? (
+                <PrivacyPage key={w.id} workspace={w} />
+              ) : (
+                <Navigate to="/inbox" replace />
+              )
+            }
+          />
           <Route
             path="/ownership"
             element={<OwnershipPage key={w.id} workspace={w} />}
@@ -744,6 +819,11 @@ function ConversationView({
     [peerDelivered, setPeerDelivered] = useState("0");
   const [olderMessages, setOlderMessages] = useState<any[]>([]),
     [historyDone, setHistoryDone] = useState(false);
+  const historyGen = useRef(0);
+  const epochSeen = useRef<number | null>(null);
+  const floorSeen = useRef<string | null>(null);
+  const onBackRef = useRef(onBack);
+  onBackRef.current = onBack;
   const pendingKey = `osc:pending:${w.membership_id}:${w.id}:${id}`;
   type PendingMessage = {
     client_message_id: string;
@@ -766,7 +846,12 @@ function ConversationView({
   const prefix = `/api/v1/workspaces/${w.id}/conversations/${id}`;
   const conversation = useQuery({
     queryKey: ["conversation", w.id, id],
-    queryFn: () => api<Conversation>(prefix),
+    queryFn: async ({ signal }) => {
+      const gen = historyGen.current;
+      const data = await api<Conversation>(prefix, { signal });
+      if (gen !== historyGen.current) throw abortError();
+      return data;
+    },
     refetchInterval: connection ? false : 5000,
   });
   const siteAI = useQuery<{
@@ -780,11 +865,16 @@ function ConversationView({
   });
   const events = useQuery({
     queryKey: ["events", w.id, id],
-    queryFn: async () => {
-      const conv = await api<Conversation>(prefix);
-      return api<{ items: any[] }>(
+    queryFn: async ({ signal }) => {
+      const gen = historyGen.current;
+      const conv = await api<Conversation>(prefix, { signal });
+      if (gen !== historyGen.current) throw abortError();
+      const page = await api<{ items: any[] }>(
         `${prefix}/events?cursor=${BigInt(conv.next_seq) > 201n ? BigInt(conv.next_seq) - 201n : 0n}`,
+        { signal },
       );
+      if (gen !== historyGen.current) throw abortError();
+      return page;
     },
     refetchInterval: connection ? false : 5000,
   });
@@ -861,9 +951,68 @@ function ConversationView({
             queryKey: ["conversation", w.id, id],
           });
         }
+        if (p.type === "history.truncated") {
+          if (p.conversation_id !== id) return;
+          if (!isDecimal(p.retention_floor) || !isEpoch(p.visibility_epoch))
+            return;
+          const epoch = p.visibility_epoch;
+          const floor = p.retention_floor;
+          const prev = epochSeen.current;
+          if (prev !== null && epoch < prev) return;
+          const sameFloor =
+            floorSeen.current !== null &&
+            BigInt(floorSeen.current) === BigInt(floor);
+          if (prev !== null && prev === epoch && sameFloor) return;
+          const initial = prev === null;
+          epochSeen.current = epoch;
+          floorSeen.current = floor;
+          if (initial && epoch === 0) return;
+          historyGen.current += 1;
+          setOlderMessages([]);
+          setHistoryDone(false);
+          setProposalRun(undefined);
+          setSourceChanged(false);
+          setSourceAcknowledged(false);
+          void client.cancelQueries({ queryKey: ["events", w.id, id] });
+          void client.cancelQueries({ queryKey: ["conversation", w.id, id] });
+          void client.resetQueries({ queryKey: ["events", w.id, id] });
+          void client.resetQueries({ queryKey: ["conversation", w.id, id] });
+          void client.invalidateQueries({ queryKey: ["inbox", w.id] });
+        }
       };
-      ws.onclose = () => {
+      ws.onclose = (event) => {
         setConnection(false);
+        if (event.code === 1008) {
+          alive = false;
+          clearTimeout(timer);
+          historyGen.current += 1;
+          epochSeen.current = null;
+          floorSeen.current = null;
+          setOlderMessages([]);
+          setHistoryDone(false);
+          setProposalRun(undefined);
+          setSourceChanged(false);
+          setSourceAcknowledged(false);
+          const cached = client.getQueryData<Conversation>([
+            "conversation",
+            w.id,
+            id,
+          ]);
+          const contactId = cached?.contact?.id;
+          void client.cancelQueries({ queryKey: ["conversation", w.id, id] });
+          void client.cancelQueries({ queryKey: ["events", w.id, id] });
+          client.removeQueries({
+            predicate: (query) => {
+              const key = query.queryKey;
+              if (!key.includes(w.id)) return false;
+              if (key.includes(id)) return true;
+              if (contactId && key.includes(contactId)) return true;
+              return key[0] === "inbox" && key[1] === w.id;
+            },
+          });
+          onBackRef.current();
+          return;
+        }
         if (alive) timer = setTimeout(connect, 2000);
       };
     };
@@ -880,7 +1029,8 @@ function ConversationView({
     void client.invalidateQueries({ queryKey: ["inbox", w.id] });
   };
   const send = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
+      const gen = historyGen.current;
       const payload = pending ?? {
         client_message_id: crypto.randomUUID(),
         body,
@@ -896,9 +1046,16 @@ function ConversationView({
       };
       sessionStorage.setItem(pendingKey, JSON.stringify(payload));
       setPending(payload);
-      return post(`${prefix}/messages`, payload);
+      const result = await post(`${prefix}/messages`, payload);
+      if (gen !== historyGen.current) throw abortError();
+      return { result, gen };
     },
     onError: (error) => {
+      if (isAbortError(error)) {
+        sessionStorage.removeItem(pendingKey);
+        setPending(undefined);
+        return;
+      }
       if (error instanceof ApiError && error.code === "AI_SOURCE_CHANGED") {
         setSourceChanged(true);
         setSourceAcknowledged(false);
@@ -914,7 +1071,12 @@ function ConversationView({
         refresh();
       }
     },
-    onSuccess: (result) => {
+    onSuccess: ({ result, gen }: { result: any; gen: number }) => {
+      if (gen !== historyGen.current) {
+        sessionStorage.removeItem(pendingKey);
+        setPending(undefined);
+        return;
+      }
       client.setQueryData(["conversation", w.id, id], result.conversation);
       sessionStorage.removeItem(pendingKey);
       setPending(undefined);
@@ -930,12 +1092,17 @@ function ConversationView({
     },
   });
   const command = useMutation({
-    mutationFn: ({ path, payload }: { path: string; payload: any }) =>
-      post(`${prefix}/${path}`, {
+    mutationFn: async ({ path, payload }: { path: string; payload: any }) => {
+      const gen = historyGen.current;
+      const result = await post(`${prefix}/${path}`, {
         ...payload,
         expected_version: conversation.data!.version,
-      }),
-    onSuccess: (result) => {
+      });
+      if (gen !== historyGen.current) throw abortError();
+      return { result, gen };
+    },
+    onSuccess: ({ result, gen }: { result: any; gen: number }) => {
+      if (gen !== historyGen.current) return;
       client.setQueryData(["conversation", w.id, id], result);
       refresh();
     },
@@ -953,11 +1120,23 @@ function ConversationView({
     BigInt(a.seq) < BigInt(b.seq) ? -1 : BigInt(a.seq) > BigInt(b.seq) ? 1 : 0,
   );
   const history = useMutation({
-    mutationFn: () =>
-      api<{ items: any[]; next_before_message_id: string | null }>(
-        `${prefix}/messages?before_message_id=${messages[0].id}&limit=50`,
-      ),
-    onSuccess: (page) => {
+    mutationFn: async () => {
+      const gen = historyGen.current;
+      const page = await api<{
+        items: any[];
+        next_before_message_id: string | null;
+      }>(`${prefix}/messages?before_message_id=${messages[0].id}&limit=50`);
+      if (gen !== historyGen.current) throw abortError();
+      return { page, gen };
+    },
+    onSuccess: ({
+      page,
+      gen,
+    }: {
+      page: { items: any[]; next_before_message_id: string | null };
+      gen: number;
+    }) => {
+      if (gen !== historyGen.current) return;
       setOlderMessages((old) => [...page.items, ...old]);
       setHistoryDone(page.next_before_message_id === null);
     },
@@ -1259,6 +1438,23 @@ function ConversationView({
             onSaved={refresh}
           />
         )}
+        {(w.role === "owner" || w.role === "admin") &&
+          typeof conv?.visitor_id === "string" &&
+          conv.visitor_id.length > 0 && (
+            <DeleteVisitorAction
+              workspaceId={w.id}
+              visitorId={conv.visitor_id}
+              onDeleted={() => {
+                historyGen.current += 1;
+                setOlderMessages([]);
+                setHistoryDone(false);
+                client.removeQueries({ queryKey: ["conversation", w.id, id] });
+                client.removeQueries({ queryKey: ["events", w.id, id] });
+                client.removeQueries({ queryKey: ["inbox", w.id] });
+                onBack();
+              }}
+            />
+          )}
         <dl>
           <dt>{t("email")}</dt>
           <dd>{conv?.contact?.email ?? conv?.email ?? t("unknown")}</dd>

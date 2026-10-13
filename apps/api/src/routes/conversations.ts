@@ -76,7 +76,7 @@ export async function registerConversations(
   emailAvailable = false,
 ) {
   const visitors = new VisitorService(pool, authPool, c),
-    chat = new ConversationsService(pool),
+    chat = new ConversationsService(pool, { hashingKey: c.hashingKey }),
     inbox = new InboxService(pool, c.hashingKey);
   const member = (req: FastifyRequest) =>
     getMember(

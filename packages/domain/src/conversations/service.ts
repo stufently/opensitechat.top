@@ -20,6 +20,7 @@ import {
 import { openServiceCycle, closeServiceCycle } from "../reporting/sla.js";
 import { scheduleAssignment } from "./assignment.js";
 import { attachReadyImages } from "./attachments.js";
+import { assertCommandNotDeleted } from "../privacy/tombstones.js";
 
 export type MessageInput = {
   client_message_id: string;
@@ -52,6 +53,7 @@ const messageHash = (input: MessageInput) =>
   });
 const internalKeys = new Set([
   "seq",
+  "retention_floor",
   "next_seq",
   "workspace_id",
   "visitor_id",
@@ -76,7 +78,10 @@ function visitorProjection<T>(value: T): T {
 }
 
 export class ConversationsService {
-  constructor(private pool: Pool) {}
+  constructor(
+    private pool: Pool,
+    private privacy?: { hashingKey: string },
+  ) {}
 
   private transaction<T>(
     actor: Actor,
@@ -364,6 +369,12 @@ export class ConversationsService {
         await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
           `${actor.workspaceId}:${scope(actor)}:create:${key}`,
         ]);
+        await assertCommandNotDeleted(tx, this.privacy?.hashingKey, {
+          workspaceId: tx.workspaceId,
+          command: "conversation.create",
+          actorScope: scope(current),
+          key,
+        });
         const old = (
           await tx.query(
             "SELECT * FROM command_idempotency WHERE actor_scope=$1 AND command='conversation.create'AND key=$2",
@@ -428,6 +439,13 @@ export class ConversationsService {
       actor,
       async (tx, current) => {
         let row = await this.conversation(tx, current, id, true);
+        await assertCommandNotDeleted(tx, this.privacy?.hashingKey, {
+          workspaceId: tx.workspaceId,
+          command: "message.send",
+          conversationId: id,
+          actorScope: scope(current),
+          key: input.client_message_id,
+        });
         const duplicate = (
           await tx.query(
             "SELECT * FROM message_dedup WHERE conversation_id=$1 AND sender_scope=$2 AND client_message_id=$3",

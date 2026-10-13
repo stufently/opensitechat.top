@@ -143,6 +143,60 @@ export async function registerAI(
     async (req) =>
       ai.resolveUnknown(await member(req), req.params.id, req.body),
   );
+  const anonymousActual = object({
+    input_tokens: tokens,
+    output_tokens: tokens,
+    reasoning_tokens: tokens,
+    attempts: Type.Integer({ minimum: 1, maximum: 1000 }),
+    external_usage_id: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: 256,
+        pattern: "^[a-zA-Z0-9._:/-]{1,256}$",
+      }),
+    ),
+  });
+  app.post<{
+    Params: { workspace_id: string; id: string };
+    Body:
+      | {
+          kind: "settle";
+          actual: {
+            input_tokens: number;
+            output_tokens: number;
+            reasoning_tokens: number;
+            attempts: number;
+            external_usage_id?: string;
+          };
+        }
+      | { kind: "release"; proof: "NOT_STARTED" | "PROVIDER_CONFIRMED_ZERO" }
+      | { kind: "used"; acknowledge: true };
+  }>(
+    `${prefix}/ai/anonymous-records/:id/resolve`,
+    {
+      schema: {
+        params: runParams,
+        body: Type.Union([
+          object({ kind: Type.Literal("settle"), actual: anonymousActual }),
+          object({
+            kind: Type.Literal("release"),
+            proof: Type.Union([
+              Type.Literal("NOT_STARTED"),
+              Type.Literal("PROVIDER_CONFIRMED_ZERO"),
+            ]),
+          }),
+          object({
+            kind: Type.Literal("used"),
+            acknowledge: Type.Literal(true),
+          }),
+        ]),
+      },
+    },
+    async (req) => {
+      await ai.reconcileAnonymous(await member(req), req.params.id, req.body);
+      return { resolved: true };
+    },
+  );
   app.get(
     `${prefix}/ai/credentials`,
     { schema: { params: workspaceParams } },

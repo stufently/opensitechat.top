@@ -279,11 +279,28 @@ test("explicit restore resume cannot overwrite an operation while its host or da
     await client.query("SELECT pg_advisory_unlock(710090)");
     client.release();
   }
-  expect(await resumeOperations(db.auth, path)).toBe(state.operation_id);
-  expect((await readOperationsState(path))?.stage).toBe("idle");
+  expect(await readOperationsState(path)).toEqual(state);
   await expect(resumeOperations(db.auth, path)).rejects.toThrow(
-    "INVALID_OPERATION_STATE",
+    "HOST_REPLAY_REQUIRED",
   );
+  expect(await readOperationsState(path)).toEqual(state);
+  // db.root stands for the trusted localhost operator (scripts/operations.ts).
+  // The no-history privacy_requires_replay() result is the actual PG function.
+  // Real journal replay is covered by privacy-operations and restore tests.
+  expect(
+    (await db.root.query("SELECT privacy_requires_replay() AS required"))
+      .rows[0]?.required,
+  ).toBe(false);
+  expect(
+    await resumeOperations(db.root, path, { databaseClearance: true }),
+  ).toBe(state.operation_id);
+  const cleared = await readOperationsState(path);
+  expect(cleared?.operation_id).toBe(state.operation_id);
+  expect(cleared?.stage).toBe("idle");
+  await expect(resumeOperations(db.auth, path)).rejects.toThrow(
+    "HOST_REPLAY_REQUIRED",
+  );
+  expect(await readOperationsState(path)).toEqual(cleared);
 });
 test("SIGTERM during worker schema initialization is retained and prevents the next startup stage", async () => {
   const path = join(directory, "startup-state.json");

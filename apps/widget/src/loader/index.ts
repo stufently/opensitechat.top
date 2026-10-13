@@ -100,7 +100,7 @@
         storage_available: storageAvailable,
       });
     } catch {
-      send({ type: "osc:unavailable" });
+      if (epoch === generation) send({ type: "osc:unavailable" });
     } finally {
       if (epoch === generation) initializing = false;
     }
@@ -120,6 +120,8 @@
     generation++;
     initializing = false;
     token = session.token;
+    write("pending", null);
+    write("draft", null);
     send({ type: "osc:invalidate" });
     send({ type: "osc:init", token, storage_available: storageAvailable });
   }
@@ -174,8 +176,12 @@
         pathname: location.pathname.slice(0, 2048),
         session_token: token,
       });
-    if (p.type === "osc:request-reset")
-      void call("reset").catch(() => send({ type: "osc:unavailable" }));
+    if (p.type === "osc:request-reset") {
+      const epoch = generation;
+      void call("reset").catch(() => {
+        if (epoch === generation) send({ type: "osc:unavailable" });
+      });
+    }
     if (p.type === "osc:result" && typeof p.id === "string") {
       const waiting = calls.get(p.id);
       if (!waiting) return;
@@ -235,6 +241,7 @@
     )
       write("draft", p.draft);
     if (p.type === "osc:renew") {
+      if (typeof p.token === "string" && p.token !== token) return;
       invalidate();
     }
   });

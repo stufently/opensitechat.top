@@ -189,9 +189,14 @@ export async function attachReadyImages(
 export class AttachmentService {
   private stopped = false;
   private active = new Map<AbortController, Promise<unknown>>();
+  private writers = new Set<Promise<unknown>>();
   constructor(
     private pool: Pool,
     private storage: StoragePort,
+    private privacyWriter?: {
+      writerOriginId: string;
+      storageKind: "local" | "remote";
+    },
   ) {}
   private transaction<T>(
     actor: Actor,
@@ -366,7 +371,7 @@ export class AttachmentService {
         chunks.push(next.value);
       }
       const buffer = Buffer.concat(chunks);
-      await this.write(key, buffer, metadata.mime, abort.signal);
+      await this.write(r, key, buffer, metadata.mime, abort.signal);
 
       return await this.transaction(
         actor,
@@ -442,24 +447,92 @@ export class AttachmentService {
     });
   }
   private async write(
+    source: { id: string; workspace_id: string },
     key: string,
     bytes: Uint8Array,
     mime: string,
     signal: AbortSignal,
   ) {
     signal.throwIfAborted();
-    const writing = this.storage.put(key, bytes, mime, { signal });
-    void writing.then(
-      () => {
-        if (signal.aborted)
-          void this.storage
-            .delete(key, { signal: AbortSignal.timeout(5000) })
-            .catch(() => {});
-      },
-      () => {},
+    const writerId = randomUUID();
+    await withTenant(this.pool, source.workspace_id, async (tx) => {
+      const workspace = (
+        await tx.query(
+          "SELECT lifecycle FROM workspaces WHERE id=$1 FOR UPDATE",
+          [source.workspace_id],
+        )
+      ).rows[0];
+      if (workspace?.lifecycle !== "active")
+        throw new DomainError(404, "NOT_FOUND");
+      const fresh = (
+        await tx.query("SELECT * FROM attachments WHERE id=$1", [source.id])
+      ).rows[0];
+      if (
+        !fresh ||
+        (fresh.state !== "uploading" && fresh.state !== "processing")
+      )
+        throw new DomainError(404, "NOT_FOUND");
+      const site = (
+        await tx.query("SELECT id FROM sites WHERE id=$1 FOR UPDATE", [
+          fresh.site_id,
+        ])
+      ).rows[0];
+      if (!site || !(await owner(tx, fresh)))
+        throw new DomainError(404, "NOT_FOUND");
+      await tx.query("SELECT id FROM attachments WHERE id=$1 FOR UPDATE", [
+        source.id,
+      ]);
+      await tx.query(
+        "INSERT INTO attachment_writers(id,workspace_id,attachment_id,object_key,state,deadline,storage_kind,writer_origin_id)VALUES($1,$2,$3,$4,'writing',now()+interval '10 seconds',$5,$6)",
+        [
+          writerId,
+          source.workspace_id,
+          source.id,
+          key,
+          this.privacyWriter?.storageKind ?? "unknown",
+          this.privacyWriter?.writerOriginId ?? null,
+        ],
+      );
+    });
+    const writing = Promise.resolve().then(() =>
+      this.storage.put(key, bytes, mime, { signal }),
+    );
+    const tracked = (async () => {
+      let state: "settled" | "unknown" = "settled";
+      try {
+        await writing;
+        if (signal.aborted) {
+          try {
+            await this.storage.delete(key, {
+              signal: AbortSignal.timeout(5000),
+            });
+          } catch {
+            /* settled: writer finished; privacy retries the object */
+          }
+        }
+      } catch {
+        state =
+          this.privacyWriter?.storageKind === "local" ? "settled" : "unknown";
+      }
+      try {
+        await withTenant(this.pool, source.workspace_id, (tx) =>
+          tx.query(
+            "UPDATE attachment_writers SET state=$2 WHERE id=$1 AND state='writing'",
+            [writerId, state],
+          ),
+        );
+      } catch {
+        /* leave writing until a later durable pass */
+      }
+    })();
+    this.writers.add(tracked);
+    void tracked.then(
+      () => this.writers.delete(tracked),
+      () => this.writers.delete(tracked),
     );
     await this.bounded(writing, signal);
     signal.throwIfAborted();
+    await tracked;
   }
   async process(job: Job) {
     if (this.stopped) return;
@@ -625,7 +698,7 @@ export class AttachmentService {
           [job.workspace_id, source.id, outputKey],
         );
       });
-      await this.write(outputKey, encoded, mime, signal);
+      await this.write(source, outputKey, encoded, mime, signal);
 
       signal.throwIfAborted();
       await withTenant(this.pool, job.workspace_id, async (tx) => {
@@ -933,5 +1006,9 @@ export class AttachmentService {
     for (const c of this.active.keys())
       c.abort(new Error("Attachment service stopped"));
     await Promise.allSettled([...this.active.values()]);
+    await this.bounded(
+      Promise.allSettled([...this.writers]),
+      AbortSignal.timeout(10000),
+    );
   }
 }

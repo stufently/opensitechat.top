@@ -1,6 +1,6 @@
 # Реализация: проверенные этапы
 
-Обновлено 2026-10-12. Основной план содержит17 задач; здесь фактический статус закрытой альфы, а не заявление о публичной v1.
+Обновлено 2026-10-13. Основной план содержит17 задач; здесь фактический статус закрытой альфы, а не заявление о публичной v1.
 
 Bootstrap: Node24/pnpm workspace, API/worker bundle, PostgreSQL17/pgvector migration lifecycle, schema checksum readiness, Docker Compose config. Commit `d701984`.
 
@@ -71,3 +71,5 @@ Task13 implemented and verified: initial history readiness and fixture capacity 
 Final 58-source manifest `9d8f5391bd63152e04146eb079696c44093ea54cb2791ac6bb9104687b7834d4`: 630/630 Vitest in89files PASS503.40s; full120/120 Chromium/Firefox/WebKit PASS505.072s, no skipped/flaky; types/lint/build/diff PASS. Prior full116/120,116/120,119/120 failures remain recorded. Native Grok wrote the final parent lock-order fix plus a real reset/member-receipt regression: old PostgreSQL40P01 RED -> fixed GREEN. AGY returned limited approval of that delta,107.16s. Native Grok and AGY also reviewed the real webhook endpoint cleanup.
 
 Owner requested more engineering delegation to local Grok: code drafts and tests for durable privacy journal and Free quota policy are prepared privately and independently checked. Task14 drafts are not production privacy acceptance. Existing personal CLI profiles are for engineering only; app authorization remains owner configuration. Free self-hosted/cloud are the priority; paid subscriptions/checkout/prepaid provisioning wait until users. Tasks14–17 and external quality/delivery/PITR/pilot release gates continue.
+
+Task14 checkpoint, 2026-10-13: durable deletion barriers/journals, retention, payload purge, privacy UI and trusted restore replay are integrated. The full backend suite passed768/768 in113files,672.29s; types/lint/build exit0. Two real WebSocket races reproduced by native Grok were corrected without extending the privacy revocation deadline. This checkpoint does not close Task14: workspace archive publication/import, source-project transfer integration and container wrapper mount/resume completion remain. Free quotas, cloud onboarding and final release checks follow sequentially. [Evidence and limits](task14-privacy-checkpoint/report.md).

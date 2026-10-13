@@ -20,16 +20,123 @@ import {
   activateImage,
   ownRestoredFiles,
   privateFile,
+  journalOutsideInstallation,
+  readQuiescenceProof,
+  writePrivacyEnv,
   type RuntimePort,
   type RuntimeFactory,
   type Installation,
 } from "./operations/runtime.js";
+import {
+  assertPins,
+  containerPins,
+  journalAnchor,
+  readRetirementBinding,
+  replayIndependentJournal,
+  writeRetirementBinding,
+  type OwnedJournalView,
+  type PrivacyPins,
+  type QuiescedRuntime,
+} from "./operations/privacy-operations.js";
 import type { OperationsState } from "../packages/contracts/src/operations.js";
+import { resumeOperations } from "../apps/api/src/cli/setup.js";
 export type OperationOptions = {
   runtime?: RuntimePort;
   signal?: AbortSignal;
   appOwned?: boolean;
 };
+async function ownedJournalRead(
+  runtime: DockerRuntime,
+  sourceDirectory: string,
+  targetDirectory: string,
+  pins: PrivacyPins,
+  signal?: AbortSignal,
+): Promise<OwnedJournalView> {
+  const sourceProof = await readQuiescenceProof(sourceDirectory);
+  const targetProof = await readQuiescenceProof(targetDirectory);
+  const raw = await runtime.runPrivacyCommand(
+    ["journal"],
+    {
+      ...containerPins(pins),
+      OSC_SOURCE_QUIESCENCE_FILE: "/run/osc/source-quiescence.json",
+      OSC_TARGET_QUIESCENCE_FILE:
+        "/app/.data/operations/writer-quiescence.json",
+      OSC_SOURCE_QUIESCENCE_NONCE: sourceProof.nonce,
+      OSC_TARGET_QUIESCENCE_NONCE: targetProof.nonce,
+      OSC_SOURCE_INSTALLATION_ID: sourceProof.installation_id,
+      OSC_TARGET_INSTALLATION_ID: targetProof.installation_id,
+    },
+    signal,
+    [
+      {
+        host: join(sourceDirectory, "operations", "writer-quiescence.json"),
+        container: "/run/osc/source-quiescence.json",
+        readOnly: true,
+      },
+    ],
+  );
+  const parsed = JSON.parse(
+    raw.trim().split("\n").pop() ?? "",
+  ) as OwnedJournalView & {
+    operation?: string;
+  };
+  if (parsed.operation !== "journal" || !parsed.head)
+    throw new OperationError("VERIFICATION_FAILED");
+  return parsed;
+}
+
+type ReplayProof = {
+  ledger_id: string;
+  origin_id: string;
+  cursor: string;
+  digest: string;
+  pending_jobs: 0;
+};
+
+function replayProof(raw: string): ReplayProof {
+  const parsed = JSON.parse(raw.trim().split("\n").pop() ?? "") as {
+    ledger_id?: unknown;
+    origin_id?: unknown;
+    cursor?: unknown;
+    digest?: unknown;
+    pending_jobs?: unknown;
+  };
+  if (
+    parsed.pending_jobs !== 0 ||
+    typeof parsed.ledger_id !== "string" ||
+    typeof parsed.origin_id !== "string" ||
+    typeof parsed.cursor !== "string" ||
+    typeof parsed.digest !== "string"
+  )
+    throw new OperationError("VERIFICATION_FAILED");
+  return {
+    ledger_id: parsed.ledger_id,
+    origin_id: parsed.origin_id,
+    cursor: parsed.cursor,
+    digest: parsed.digest,
+    pending_jobs: 0,
+  };
+}
+
+function quiescedRuntime(
+  runtime: Pick<
+    QuiescedRuntime,
+    "assertOwned" | "runningServices" | "stopWriters" | "startServices"
+  >,
+  directory: string,
+  installation: Installation,
+): QuiescedRuntime {
+  return {
+    directory,
+    installation,
+    assertOwned: () => runtime.assertOwned(),
+    runningServices: () => runtime.runningServices(),
+    stopWriters: (signal) => runtime.stopWriters(signal),
+    startServices: (services, image, signal) =>
+      runtime.startServices(services, image, signal),
+  };
+}
+
 const result = (
   operation: string,
   operation_id: string,
@@ -282,12 +389,32 @@ export async function install(
     signal?: AbortSignal;
     httpPort?: number;
     httpsPort?: number;
+    privacy?: {
+      hostJournal: string;
+      hostMirror: string;
+      requiredFrom: string;
+      originId?: string;
+    };
   } = {},
 ) {
   await absent(directory);
   if (!immutableImage(image)) throw new OperationError("INVALID_IMAGE");
   const installationId = randomUUID(),
     project = options.project ?? `osc-${installationId.slice(0, 12)}`;
+  const privacy = options.privacy
+    ? {
+        hostJournal: resolve(options.privacy.hostJournal),
+        hostMirror: resolve(options.privacy.hostMirror),
+        originId: options.privacy.originId ?? randomUUID(),
+        requiredFrom: options.privacy.requiredFrom,
+      }
+    : undefined;
+  if (privacy)
+    journalOutsideInstallation(
+      directory,
+      privacy.hostJournal,
+      privacy.hostMirror,
+    );
   await refuseProject(project);
   const installation = await createInstallation(directory, {
     image,
@@ -296,6 +423,15 @@ export async function install(
     installationId,
     httpPort: options.httpPort,
     httpsPort: options.httpsPort,
+    ...(privacy
+      ? {
+          privacy: {
+            hostJournal: privacy.hostJournal,
+            hostMirror: privacy.hostMirror,
+            originId: privacy.originId,
+          },
+        }
+      : {}),
   });
   const config = await readInstallation(directory),
     runtime = new DockerRuntime(directory, installation, config.env),
@@ -312,6 +448,35 @@ export async function install(
       await db.verify(expected, false);
     } finally {
       await db.close();
+    }
+    if (privacy) {
+      const raw = await runtime.runPrivacyCommand(
+        ["enroll"],
+        {
+          OSC_OPERATOR_COMMAND: "install",
+          OSC_ENROLL_JOURNAL_DIRECTORY: "/var/lib/opensitechat/privacy-journal",
+          OSC_ENROLL_JOURNAL_MIRROR:
+            "/var/lib/opensitechat/privacy-journal-mirror",
+          OSC_ENROLL_ORIGIN_ID: privacy.originId,
+          OSC_ENROLL_REQUIRED_FROM: privacy.requiredFrom,
+        },
+        options.signal,
+      );
+      const enrolled = JSON.parse(raw.trim().split("\n").pop() ?? "") as {
+        ledger_id?: string;
+        origin_id?: string;
+        required_from?: string;
+      };
+      if (
+        enrolled.origin_id !== privacy.originId ||
+        enrolled.required_from !== privacy.requiredFrom ||
+        !enrolled.ledger_id
+      )
+        throw new OperationError("VERIFICATION_FAILED");
+      await writePrivacyEnv(directory, {
+        ...privacy,
+        ledgerId: enrolled.ledger_id,
+      });
     }
     await update(directory, value, "awaiting_setup", {});
     await runtime.startServices(
@@ -341,6 +506,11 @@ export async function restoreInstallation(
     httpsPort?: number;
     runtimeFactory?: RuntimeFactory;
     appOwned?: boolean;
+    sourceDirectory?: string;
+    privacy?: PrivacyPins;
+    sourceRuntime?: QuiescedRuntime;
+    executePrivacy?: Parameters<typeof replayIndependentJournal>[0]["execute"];
+    readOwnedJournal?: () => Promise<OwnedJournalView>;
   } = { publicUrl: "" },
 ) {
   await absent(directory);
@@ -353,6 +523,22 @@ export async function restoreInstallation(
     );
     const id = randomUUID(),
       project = options.project ?? `osc-${id.slice(0, 12)}`;
+    const privacy = options.privacy
+      ? {
+          ...options.privacy,
+          hostJournal: resolve(options.privacy.hostJournal),
+          hostMirror: resolve(options.privacy.hostMirror),
+        }
+      : undefined;
+    if (privacy) {
+      if (!options.sourceDirectory)
+        throw new OperationError("INVALID_ARGUMENT");
+      assertPins(privacy, [
+        directory,
+        resolve(options.sourceDirectory),
+        verified.staging,
+      ]);
+    }
     await refuseProject(project);
     const installation = await createInstallation(directory, {
         image,
@@ -363,6 +549,7 @@ export async function restoreInstallation(
         httpPort: options.httpPort,
         httpsPort: options.httpsPort,
         appOwned: options.appOwned,
+        ...(privacy ? { privacy } : {}),
       }),
       config = await readInstallation(directory),
       runtime = options.runtimeFactory
@@ -400,13 +587,117 @@ export async function restoreInstallation(
         dereference: false,
       });
       if (opOptions.appOwned) await ownRestoredFiles(directory);
-      await db.verify(verified.manifest.migrations, true);
+      let anchor: ReturnType<typeof journalAnchor> | undefined;
+      if (privacy && options.sourceDirectory) {
+        const sourceDirectory = resolve(options.sourceDirectory);
+        const sourceConfig = await readInstallation(sourceDirectory);
+        if (
+          sourceConfig.env.PRIVACY_ORIGIN_ID !== privacy.originId ||
+          sourceConfig.env.PRIVACY_LEDGER_ID !== privacy.ledgerId ||
+          sourceConfig.env.PRIVACY_REQUIRED_FROM !== privacy.requiredFrom ||
+          sourceConfig.env.OSC_PRIVACY_JOURNAL_MOUNT !== privacy.hostJournal ||
+          sourceConfig.env.OSC_PRIVACY_JOURNAL_MIRROR_MOUNT !==
+            privacy.hostMirror
+        )
+          throw new OperationError("VERIFICATION_FAILED");
+        const source =
+          options.sourceRuntime ??
+          new DockerRuntime(
+            sourceDirectory,
+            sourceConfig.installation,
+            sourceConfig.env,
+          );
+        const target = quiescedRuntime(runtime, directory, installation);
+        const execute =
+          options.executePrivacy ??
+          (async (request) => {
+            if (!(runtime instanceof DockerRuntime))
+              throw new OperationError("INVALID_ARGUMENT");
+            const raw = await runtime.runPrivacyCommand(
+              ["replay"],
+              {
+                ...containerPins(request.pins),
+                OSC_SOURCE_QUIESCENCE_FILE: "/run/osc/source-quiescence.json",
+                OSC_TARGET_QUIESCENCE_FILE:
+                  "/app/.data/operations/writer-quiescence.json",
+                OSC_SOURCE_QUIESCENCE_NONCE: request.sourceProof.nonce,
+                OSC_TARGET_QUIESCENCE_NONCE: request.targetProof.nonce,
+                OSC_SOURCE_INSTALLATION_ID: request.sourceProof.installation_id,
+                OSC_TARGET_INSTALLATION_ID: request.targetProof.installation_id,
+              },
+              options.signal,
+              [
+                {
+                  host: join(
+                    source.directory,
+                    "operations",
+                    "writer-quiescence.json",
+                  ),
+                  container: "/run/osc/source-quiescence.json",
+                  readOnly: true,
+                },
+              ],
+            );
+            return replayProof(raw);
+          });
+        const receipt = await replayIndependentJournal({
+          source,
+          target,
+          pins: privacy,
+          forbiddenRoots: [verified.staging],
+          signal: options.signal,
+          execute,
+        });
+        const readOwned =
+          options.readOwnedJournal ??
+          (async () => {
+            if (!(runtime instanceof DockerRuntime))
+              throw new OperationError("INVALID_ARGUMENT");
+            return ownedJournalRead(
+              runtime,
+              source.directory,
+              directory,
+              privacy,
+              options.signal,
+            );
+          });
+        anchor = journalAnchor(privacy, receipt, readOwned);
+        const anchored = await db.query(
+          "SELECT installation.workspace_id::text AS workspace_id FROM installation WHERE installation.id=1",
+        );
+        const workspaceId = anchored.rows[0]?.workspace_id;
+        if (typeof workspaceId !== "string")
+          throw new OperationError("VERIFICATION_FAILED");
+        await writeRetirementBinding(
+          join(directory, "operations", "retirement.json"),
+          [verified.staging, sourceDirectory],
+          {
+            sourceInstallationId: source.installation.installation_id,
+            sourceWorkspaceId: workspaceId,
+            targetWorkspaceId: workspaceId,
+            archiveHash: verified.manifest_sha256,
+            pins: privacy,
+            head: { cursor: receipt.cursor, digest: receipt.digest },
+          },
+        );
+        await writeFile(
+          join(directory, "operations", "privacy-restore.json"),
+          JSON.stringify({
+            schema_version: 1,
+            source_directory: sourceDirectory,
+            ...privacy,
+          }),
+          { mode: 0o600 },
+        );
+      }
+      await db.verify(verified.manifest.migrations, true, anchor);
       await db.verifyFiles(join(directory, "files"));
       await update(directory, value, "migrating", opOptions);
       await runtime.migrate(image, options.signal);
       await update(directory, value, "verifying", opOptions);
-      await db.verify(expected, true);
-      await runtime.startServices(["api", "proxy"], image, options.signal);
+      await db.verify(expected, true, anchor);
+      if (!privacy)
+        await runtime.startServices(["api", "proxy"], image, options.signal);
       return result("restore", value.operation_id, {
         backup_id: verified.manifest.backup_id,
         manifest_sha256: verified.manifest_sha256,
@@ -424,6 +715,183 @@ export async function restoreInstallation(
     }
   } finally {
     await verified.cleanup();
+  }
+}
+export async function resumeInstallation(
+  directory: string,
+  options: OperationOptions & {
+    sourceRuntime?: QuiescedRuntime;
+    executePrivacy?: Parameters<typeof replayIndependentJournal>[0]["execute"];
+    readOwnedJournal?: () => Promise<OwnedJournalView>;
+  } = {},
+) {
+  const config = await readInstallation(directory);
+  const prior = await existingState(directory);
+  if (!prior || prior.kind !== "restore" || prior.stage !== "verifying")
+    throw new OperationError("INVALID_ARGUMENT");
+  const planPath = join(directory, "operations", "privacy-restore.json");
+  let planMissing = false;
+  try {
+    const planInfo = await lstat(planPath);
+    if (planInfo.isSymbolicLink() || !planInfo.isFile())
+      throw new OperationError("VERIFICATION_FAILED");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") planMissing = true;
+    else if (error instanceof OperationError) throw error;
+    else throw new OperationError("VERIFICATION_FAILED");
+  }
+  if (planMissing) {
+    const lock = await acquireOperationLock(join(directory, "operations"));
+    let db: PostgresOperations | undefined;
+    try {
+      const targetPort =
+        options.runtime ??
+        new DockerRuntime(directory, config.installation, config.env);
+      db = await targetPort.database();
+      await resumeOperations(db, join(directory, "operations/state.json"), {
+        hostLockHeld: true,
+        databaseClearance: true,
+      });
+      await update(directory, prior, "idle", options);
+      await targetPort.startServices(
+        ["api", "proxy"],
+        config.installation.image,
+        options.signal,
+      );
+      return result("resume", prior.operation_id);
+    } finally {
+      await db?.close();
+      await lock.release();
+    }
+  }
+  const saved = JSON.parse(
+    await privateFile(join(directory, "operations", "privacy-restore.json")),
+  ) as PrivacyPins & { schema_version: number; source_directory: string };
+  if (saved.schema_version !== 1 || !saved.source_directory)
+    throw new OperationError("VERIFICATION_FAILED");
+  const pins: PrivacyPins = {
+    hostJournal: saved.hostJournal,
+    hostMirror: saved.hostMirror,
+    originId: saved.originId,
+    ledgerId: saved.ledgerId,
+    requiredFrom: saved.requiredFrom,
+  };
+  assertPins(pins, [directory, saved.source_directory]);
+  const sourceConfig = await readInstallation(saved.source_directory);
+  const lock = await acquireOperationLock(join(directory, "operations"));
+  let db: PostgresOperations | undefined;
+  try {
+    const source =
+      options.sourceRuntime ??
+      new DockerRuntime(
+        saved.source_directory,
+        sourceConfig.installation,
+        sourceConfig.env,
+      );
+    const targetPort =
+      options.runtime ??
+      new DockerRuntime(directory, config.installation, config.env);
+    const target = quiescedRuntime(targetPort, directory, config.installation);
+    const execute =
+      options.executePrivacy ??
+      (async (request) => {
+        if (!(targetPort instanceof DockerRuntime))
+          throw new OperationError("INVALID_ARGUMENT");
+        const raw = await targetPort.runPrivacyCommand(
+          ["replay"],
+          {
+            ...containerPins(request.pins),
+            OSC_SOURCE_QUIESCENCE_FILE: "/run/osc/source-quiescence.json",
+            OSC_TARGET_QUIESCENCE_FILE:
+              "/app/.data/operations/writer-quiescence.json",
+            OSC_SOURCE_QUIESCENCE_NONCE: request.sourceProof.nonce,
+            OSC_TARGET_QUIESCENCE_NONCE: request.targetProof.nonce,
+            OSC_SOURCE_INSTALLATION_ID: request.sourceProof.installation_id,
+            OSC_TARGET_INSTALLATION_ID: request.targetProof.installation_id,
+          },
+          options.signal,
+          [
+            {
+              host: join(
+                source.directory,
+                "operations",
+                "writer-quiescence.json",
+              ),
+              container: "/run/osc/source-quiescence.json",
+              readOnly: true,
+            },
+          ],
+        );
+        return replayProof(raw);
+      });
+    const bound = await readRetirementBinding(
+      join(directory, "operations", "retirement.json"),
+      [saved.source_directory],
+    );
+    db = await targetPort.database();
+    await resumeOperations(db, join(directory, "operations/state.json"), {
+      hostLockHeld: true,
+      trustedReplay: async () => {
+        const receipt = await replayIndependentJournal({
+          source,
+          target,
+          pins,
+          forbiddenRoots: [],
+          signal: options.signal,
+          execute,
+        });
+        const rebound = await writeRetirementBinding(
+          join(directory, "operations", "retirement.json"),
+          [saved.source_directory],
+          {
+            retirementId: bound.retirement_id,
+            sourceInstallationId: source.installation.installation_id,
+            sourceWorkspaceId: bound.source_workspace_id,
+            targetWorkspaceId: bound.target_workspace_id,
+            archiveHash: bound.archive_hash,
+            pins,
+            head: { cursor: receipt.cursor, digest: receipt.digest },
+          },
+        );
+        if (rebound.retirement_id !== bound.retirement_id)
+          throw new OperationError("VERIFICATION_FAILED");
+        const readOwned =
+          options.readOwnedJournal ??
+          (async () => {
+            if (!(targetPort instanceof DockerRuntime))
+              throw new OperationError("INVALID_ARGUMENT");
+            return ownedJournalRead(
+              targetPort,
+              saved.source_directory,
+              directory,
+              pins,
+              options.signal,
+            );
+          });
+        await db!.verify(
+          await db!.migrations(),
+          true,
+          journalAnchor(pins, receipt, readOwned),
+        );
+        return {
+          ledger_id: receipt.ledger_id,
+          origin_id: receipt.origin_id,
+          cursor: receipt.cursor,
+          digest: receipt.digest,
+          pending_jobs: 0,
+        };
+      },
+    });
+    await update(directory, prior, "idle", options);
+    await target.startServices(
+      ["api", "proxy"],
+      config.installation.image,
+      options.signal,
+    );
+    return result("resume", prior.operation_id);
+  } finally {
+    await db?.close();
+    await lock.release();
   }
 }
 async function main() {
@@ -446,6 +914,10 @@ async function main() {
       "--project",
       "--http-port",
       "--https-port",
+      "--privacy-journal",
+      "--privacy-journal-mirror",
+      "--privacy-origin-id",
+      "--privacy-required-from",
     ],
     backup: ["--installation", "--output"],
     restore: [
@@ -456,8 +928,15 @@ async function main() {
       "--project",
       "--http-port",
       "--https-port",
+      "--source-installation",
+      "--privacy-journal",
+      "--privacy-journal-mirror",
+      "--privacy-origin-id",
+      "--privacy-ledger-id",
+      "--privacy-required-from",
     ],
     upgrade: ["--installation", "--image", "--backup-output"],
+    resume: ["--installation"],
   };
   if (
     !command ||
@@ -499,14 +978,54 @@ async function main() {
         resolve(need("--backup-output")),
         { signal: abort.signal },
       );
-    else if (command === "install")
+    else if (command === "install") {
+      const journal = values["--privacy-journal"];
+      const mirror = values["--privacy-journal-mirror"];
+      const requiredFrom = values["--privacy-required-from"];
+      const origin = values["--privacy-origin-id"];
+      if (
+        journal ||
+        mirror ||
+        requiredFrom ||
+        (origin && !(journal && mirror && requiredFrom))
+      )
+        throw new OperationError("INVALID_ARGUMENT");
       completed = await install(
         resolve(need("--directory")),
         need("--image"),
         need("--public-url"),
-        { project: values["--project"], signal: abort.signal, ...ports() },
+        {
+          project: values["--project"],
+          signal: abort.signal,
+          ...ports(),
+          ...(journal && mirror && requiredFrom
+            ? {
+                privacy: {
+                  hostJournal: resolve(journal),
+                  hostMirror: resolve(mirror),
+                  requiredFrom,
+                  originId: values["--privacy-origin-id"],
+                },
+              }
+            : {}),
+        },
       );
-    else
+    } else if (command === "resume")
+      completed = await resumeInstallation(resolve(need("--installation")), {
+        signal: abort.signal,
+      });
+    else {
+      const privacyNames = [
+        "--source-installation",
+        "--privacy-journal",
+        "--privacy-journal-mirror",
+        "--privacy-origin-id",
+        "--privacy-ledger-id",
+        "--privacy-required-from",
+      ];
+      const privacyCount = privacyNames.filter((name) => values[name]).length;
+      if (privacyCount !== 0 && privacyCount !== privacyNames.length)
+        throw new OperationError("INVALID_ARGUMENT");
       completed = await restoreInstallation(
         resolve(need("--archive")),
         resolve(need("--directory")),
@@ -516,8 +1035,23 @@ async function main() {
           project: values["--project"],
           signal: abort.signal,
           ...ports(),
+          sourceDirectory: values["--source-installation"]
+            ? resolve(values["--source-installation"])
+            : undefined,
+          ...(values["--privacy-journal"]
+            ? {
+                privacy: {
+                  hostJournal: resolve(need("--privacy-journal")),
+                  hostMirror: resolve(need("--privacy-journal-mirror")),
+                  originId: need("--privacy-origin-id"),
+                  ledgerId: need("--privacy-ledger-id"),
+                  requiredFrom: need("--privacy-required-from"),
+                },
+              }
+            : {}),
         },
       );
+    }
     console.log(JSON.stringify(completed));
   } finally {
     process.removeListener("SIGINT", interrupted);
@@ -532,9 +1066,13 @@ if (
     console.error(
       JSON.stringify({
         ok: false,
-        operation: ["install", "backup", "restore", "upgrade"].includes(
-          process.argv[2] ?? "",
-        )
+        operation: [
+          "install",
+          "backup",
+          "restore",
+          "upgrade",
+          "resume",
+        ].includes(process.argv[2] ?? "")
           ? process.argv[2]
           : "unknown",
         code: safeError(e, "OPERATION_FAILED").code,

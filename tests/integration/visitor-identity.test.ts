@@ -839,3 +839,272 @@ test("concurrent reset and member receipt avoid the site foreign-key deadlock", 
     await racePool.end();
   }
 });
+
+async function siteRowCounts(siteId: string) {
+  const count = async (table: "visitors" | "visitor_sessions" | "contacts") =>
+    Number(
+      (
+        await root.query(`SELECT count(*) FROM ${table} WHERE site_id=$1`, [
+          siteId,
+        ])
+      ).rows[0].count,
+    );
+  return {
+    visitors: await count("visitors"),
+    sessions: await count("visitor_sessions"),
+    contacts: await count("contacts"),
+  };
+}
+
+async function expectUnavailable(work: Promise<unknown>) {
+  const result = await work.then(
+    (value) => ({ value, error: undefined as any }),
+    (error) => ({ value: undefined, error }),
+  );
+  expect(result.value).toBeUndefined();
+  expect(result.error?.code).toBe("SITE_UNAVAILABLE");
+  return result;
+}
+
+/** Real auth read, then pause before withTenant so the row can go stale. */
+async function gateLookup(service: VisitorService) {
+  let markLookupDone: () => void = () => {};
+  const lookupDone = new Promise<void>((resolve) => {
+    markLookupDone = resolve;
+  });
+  let releaseLookup: () => void = () => {};
+  const release = new Promise<void>((resolve) => {
+    releaseLookup = resolve;
+  });
+  const original = service.lookupSite.bind(service);
+  const spy = vi
+    .spyOn(service, "lookupSite")
+    .mockImplementation(async (key: string, value: string) => {
+      const row = await original(key, value);
+      markLookupDone();
+      await release;
+      return row;
+    });
+  return {
+    spy,
+    releaseLookup,
+    waitUntilLookup() {
+      return Promise.race([
+        lookupDone,
+        new Promise((_, reject) =>
+          setTimeout(
+            () => reject(new Error("auth lookup gate not reached")),
+            5000,
+          ),
+        ),
+      ]);
+    },
+  };
+}
+
+test("createSession drops a stale auth lookup after the workspace leaves active", async () => {
+  const f = await fixture();
+  const origin = "http://localhost:4000";
+  const before = await siteRowCounts(f.site.id);
+  const gate = await gateLookup(visitors);
+  const pending = visitors.createSession(f.site.public_key, origin).then(
+    (value) => ({ value, error: undefined as any }),
+    (error) => ({ value: undefined, error }),
+  );
+  try {
+    await gate.waitUntilLookup();
+    await root.query("UPDATE workspaces SET lifecycle='deleting' WHERE id=$1", [
+      f.actor.workspaceId,
+    ]);
+    gate.releaseLookup();
+    const result = await pending;
+    expect(result.value).toBeUndefined();
+    expect(result.error?.code).toBe("SITE_UNAVAILABLE");
+    expect(await siteRowCounts(f.site.id)).toEqual(before);
+  } finally {
+    gate.releaseLookup();
+    await pending;
+    gate.spy.mockRestore();
+    await root.query("UPDATE workspaces SET lifecycle='active' WHERE id=$1", [
+      f.actor.workspaceId,
+    ]);
+  }
+});
+
+test("createSession drops a stale auth lookup after the site leaves active", async () => {
+  const f = await fixture();
+  const origin = "http://localhost:4000";
+  const before = await siteRowCounts(f.site.id);
+  const gate = await gateLookup(visitors);
+  const pending = visitors.createSession(f.site.public_key, origin).then(
+    (value) => ({ value, error: undefined as any }),
+    (error) => ({ value: undefined, error }),
+  );
+  try {
+    await gate.waitUntilLookup();
+    await root.query("UPDATE sites SET state='disabled' WHERE id=$1", [
+      f.site.id,
+    ]);
+    gate.releaseLookup();
+    const result = await pending;
+    expect(result.value).toBeUndefined();
+    expect(result.error?.code).toBe("SITE_UNAVAILABLE");
+    expect(await siteRowCounts(f.site.id)).toEqual(before);
+  } finally {
+    gate.releaseLookup();
+    await pending;
+    gate.spy.mockRestore();
+    await root.query("UPDATE sites SET state='active' WHERE id=$1", [
+      f.site.id,
+    ]);
+  }
+});
+
+test("createSession drops a stale auth lookup after a saas origin loses verification", async () => {
+  const f = await fixture();
+  const origin = "http://localhost:4000";
+  const before = await siteRowCounts(f.site.id);
+  const previous = (
+    await root.query(
+      "SELECT verified_at FROM site_origins WHERE site_id=$1 AND origin=$2",
+      [f.site.id, origin],
+    )
+  ).rows[0].verified_at;
+  await root.query(
+    "UPDATE site_origins SET verified_at=now() WHERE site_id=$1 AND origin=$2",
+    [f.site.id, origin],
+  );
+  const saas = new VisitorService(pool, auth, { ...config, mode: "saas" });
+  const gate = await gateLookup(saas);
+  const pending = saas.createSession(f.site.public_key, origin).then(
+    (value) => ({ value, error: undefined as any }),
+    (error) => ({ value: undefined, error }),
+  );
+  try {
+    await gate.waitUntilLookup();
+    await root.query(
+      "UPDATE site_origins SET verified_at=NULL WHERE site_id=$1 AND origin=$2",
+      [f.site.id, origin],
+    );
+    gate.releaseLookup();
+    const result = await pending;
+    expect(result.value).toBeUndefined();
+    expect(result.error?.code).toBe("SITE_UNAVAILABLE");
+    expect(await siteRowCounts(f.site.id)).toEqual(before);
+  } finally {
+    gate.releaseLookup();
+    await pending;
+    gate.spy.mockRestore();
+    await root.query(
+      "UPDATE site_origins SET verified_at=$3 WHERE site_id=$1 AND origin=$2",
+      [f.site.id, origin, previous],
+    );
+  }
+});
+
+test("createSession writes nothing while the workspace lifecycle is not active", async () => {
+  const f = await fixture();
+  const origin = "http://localhost:4000";
+  const before = await siteRowCounts(f.site.id);
+  try {
+    for (const lifecycle of ["importing", "deleting", "deleted"] as const) {
+      await root.query("UPDATE workspaces SET lifecycle=$2 WHERE id=$1", [
+        f.actor.workspaceId,
+        lifecycle,
+      ]);
+      await expectUnavailable(
+        visitors.createSession(f.site.public_key, origin),
+      );
+      expect(await siteRowCounts(f.site.id)).toEqual(before);
+    }
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT set_config('app.workspace_id', $1, true)", [
+        f.actor.workspaceId,
+      ]);
+      expect(
+        Number(
+          (
+            await client.query(
+              "SELECT count(*) FROM visitors WHERE site_id=$1",
+              [f.site.id],
+            )
+          ).rows[0].count,
+        ),
+      ).toBe(before.visitors);
+      expect(
+        Number(
+          (
+            await client.query(
+              "SELECT count(*) FROM visitors WHERE workspace_id<>$1",
+              [f.actor.workspaceId],
+            )
+          ).rows[0].count,
+        ),
+      ).toBe(0);
+      await client.query("SELECT set_config('app.workspace_id', $1, true)", [
+        randomUUID(),
+      ]);
+      for (const table of ["visitors", "visitor_sessions", "contacts"]) {
+        expect(
+          Number(
+            (
+              await client.query(
+                `SELECT count(*) FROM ${table} WHERE site_id=$1`,
+                [f.site.id],
+              )
+            ).rows[0].count,
+          ),
+        ).toBe(0);
+      }
+      await client.query("ROLLBACK");
+    } finally {
+      client.release();
+    }
+  } finally {
+    await root.query("UPDATE workspaces SET lifecycle='active' WHERE id=$1", [
+      f.actor.workspaceId,
+    ]);
+  }
+  const created = await visitors.createSession(f.site.public_key, origin);
+  expect(Object.keys(created).sort()).toEqual([
+    "expires_at",
+    "locale",
+    "token",
+  ]);
+  expect(created.locale).toBe("en");
+  expect(created.token.split(".")).toHaveLength(1);
+  expect(created.expires_at).toBeTruthy();
+});
+
+test("self-hosted createSession still accepts an unverified origin", async () => {
+  const f = await fixture();
+  const origin = "http://localhost:4000";
+  const previous = (
+    await root.query(
+      "SELECT verified_at FROM site_origins WHERE site_id=$1 AND origin=$2",
+      [f.site.id, origin],
+    )
+  ).rows[0].verified_at;
+  const before = await siteRowCounts(f.site.id);
+  await root.query(
+    "UPDATE site_origins SET verified_at=NULL WHERE site_id=$1 AND origin=$2",
+    [f.site.id, origin],
+  );
+  try {
+    const hosted = new VisitorService(pool, auth, {
+      ...config,
+      mode: "selfhosted",
+    });
+    const created = await hosted.createSession(f.site.public_key, origin);
+    expect(created.locale).toBe("en");
+    expect(created.token.split(".")).toHaveLength(1);
+    expect((await siteRowCounts(f.site.id)).visitors).toBe(before.visitors + 1);
+  } finally {
+    await root.query(
+      "UPDATE site_origins SET verified_at=$3 WHERE site_id=$1 AND origin=$2",
+      [f.site.id, origin, previous],
+    );
+  }
+});

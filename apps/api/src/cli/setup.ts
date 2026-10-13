@@ -60,11 +60,26 @@ async function input(path?: string) {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
+export type TrustedReplayProof = {
+  ledger_id: string;
+  origin_id: string;
+  cursor: string;
+  digest: string;
+  pending_jobs: 0;
+};
+
 export async function resumeOperations(
-  pool: Pool,
+  pool: { connect(): Promise<PoolClient> },
   path: string,
+  options: {
+    hostLockHeld?: boolean;
+    trustedReplay?: () => Promise<TrustedReplayProof>;
+    databaseClearance?: boolean;
+  } = {},
 ): Promise<string> {
-  const hostLock = await acquireOperationLock(dirname(path));
+  const hostLock = options.hostLockHeld
+    ? undefined
+    : await acquireOperationLock(dirname(path));
   let client: PoolClient | undefined;
   let locked = false;
   try {
@@ -74,13 +89,31 @@ export async function resumeOperations(
     ).rows[0].acquired;
     if (!locked) throw new Error("OPERATION_BUSY");
     const state = await readOperationsState(path);
-    if (
-      !state ||
-      !(
-        (state.kind === "restore" && state.stage === "verifying") ||
-        (state.kind === "install" && state.stage === "awaiting_setup")
-      )
-    )
+    if (!state) throw new Error("INVALID_OPERATION_STATE");
+    if (state.kind === "restore") {
+      if (state.stage !== "verifying") throw new Error("HOST_REPLAY_REQUIRED");
+      if (options.trustedReplay) {
+        const proof = await options.trustedReplay();
+        if (
+          proof.pending_jobs !== 0 ||
+          typeof proof.ledger_id !== "string" ||
+          typeof proof.origin_id !== "string" ||
+          typeof proof.cursor !== "string" ||
+          !/^[0-9a-f]{64}$/i.test(proof.digest)
+        )
+          throw new Error("VERIFICATION_FAILED");
+      } else if (options.databaseClearance) {
+        let required: unknown;
+        try {
+          required = (
+            await client.query("SELECT privacy_requires_replay() AS required")
+          ).rows[0]?.required;
+        } catch {
+          throw new Error("VERIFICATION_FAILED");
+        }
+        if (required !== false) throw new Error("VERIFICATION_FAILED");
+      } else throw new Error("HOST_REPLAY_REQUIRED");
+    } else if (!(state.kind === "install" && state.stage === "awaiting_setup"))
       throw new Error("INVALID_OPERATION_STATE");
     if (
       !(await schemaReady(client)) ||
@@ -98,7 +131,7 @@ export async function resumeOperations(
     if (locked)
       await client?.query("SELECT pg_advisory_unlock(710090)").catch(() => {});
     client?.release();
-    await hostLock.release();
+    await hostLock?.release();
   }
 }
 

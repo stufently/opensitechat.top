@@ -5,6 +5,7 @@ import { api, post } from "./api.js";
 import type { AIRequestOptions } from "../../../packages/domain/src/ports/ai-provider.js";
 import { SiteActivation } from "./activation.js";
 import { KnowledgeGapTopics } from "./knowledge-gaps.js";
+import { AnonymousReconciliation } from "./anonymous-ai.js";
 export function KnowledgePage({
   workspace: w,
 }: {
@@ -41,7 +42,7 @@ export function KnowledgePage({
   const usage = useQuery({
     queryKey: ["ai-usage", w.id],
     queryFn: () => api(`/api/v1/workspaces/${w.id}/ai/usage`),
-    enabled: Boolean(site),
+    enabled: Boolean(w.id),
     refetchInterval: 10000,
   });
   const resolve = useMutation({
@@ -165,6 +166,7 @@ export function KnowledgePage({
           </option>
         ))}
       </select>
+      {w.role === "owner" && <AnonymousReconciliation workspaceId={w.id} />}
       {!site ? (
         <p>{t("firstSite")}</p>
       ) : (

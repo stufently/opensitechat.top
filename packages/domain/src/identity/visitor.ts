@@ -48,6 +48,30 @@ export class VisitorService {
     const site = await this.lookupSite(key, origin);
     const token = randomBytes(32).toString("base64url");
     return withTenant(this.pool, site.workspace_id, async (tx) => {
+      // Workspace SHARE, then site SHARE, then origin SHARE, then the visitor insert.
+      // SHARE freezes non-key columns (lifecycle, state, verified_at); KEY SHARE does not.
+      // Site SHARE already covers the visitors FK KEY SHARE, so the insert does not promote.
+      const workspace = (
+        await tx.query(
+          "SELECT id FROM workspaces WHERE id=$1 AND lifecycle='active' FOR SHARE",
+          [tx.workspaceId],
+        )
+      ).rows[0];
+      if (!workspace) throw new DomainError(404, "SITE_UNAVAILABLE");
+      const freshSite = (
+        await tx.query(
+          "SELECT id FROM sites WHERE id=$2 AND workspace_id=$1 AND public_key=$3 AND state='active' FOR SHARE",
+          [tx.workspaceId, site.id, key],
+        )
+      ).rows[0];
+      if (!freshSite) throw new DomainError(404, "SITE_UNAVAILABLE");
+      const freshOrigin = (
+        await tx.query(
+          "SELECT site_id FROM site_origins WHERE workspace_id=$1 AND site_id=$2 AND origin=$3 AND ($4::boolean=false OR verified_at IS NOT NULL) FOR SHARE",
+          [tx.workspaceId, site.id, origin, this.config.mode === "saas"],
+        )
+      ).rows[0];
+      if (!freshOrigin) throw new DomainError(404, "SITE_UNAVAILABLE");
       const visitor = (
         await tx.query(
           "INSERT INTO visitors(workspace_id,site_id)VALUES($1,$2)RETURNING id",

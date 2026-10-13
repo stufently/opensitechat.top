@@ -23,6 +23,7 @@ export async function registerAttachments(
   pool: Pool,
   storage: StoragePort,
   injectedService?: AttachmentService,
+  writerOptions?: { writerOriginId: string; storageKind: "local" | "remote" },
 ) {
   await app.register(multipart, {
     limits: {
@@ -34,7 +35,11 @@ export async function registerAttachments(
     },
     throwFileSizeLimit: true,
   });
-  const service = injectedService ?? new AttachmentService(pool, storage),
+  const service =
+      injectedService ??
+      (writerOptions
+        ? new AttachmentService(pool, storage, writerOptions)
+        : new AttachmentService(pool, storage)),
     visitors = new VisitorService(pool, authPool, c);
   const visitor = async (req: FastifyRequest) => {
     if (

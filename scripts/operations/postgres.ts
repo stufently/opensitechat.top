@@ -11,6 +11,43 @@ import {
   type BackupManifest,
   type ArchiveEntry,
 } from "./archive.js";
+import {
+  ensurePrivacyRestoreRole,
+  restorePrivacyFunctionOwners,
+  restoreQueueSchemaOwner,
+  verifyPrivacyFunctionOwners,
+} from "./privacy-ownership.js";
+
+export type JournalRecord = {
+  intent: unknown;
+  receipt: { ledger_id: string; cursor: string; digest: string };
+};
+export type AuthoritativeJournal = {
+  pending_jobs: 0;
+  cursor: string;
+  digest: string;
+  required_from: string;
+  read: () => Promise<{
+    ledger_id: string;
+    origin_id: string;
+    retained_from: string;
+    head: { cursor: string; digest: string };
+    records: JournalRecord[];
+  }>;
+};
+
+function stable(value: unknown): string {
+  if (Array.isArray(value))
+    return `[${value.map((item) => stable(item)).join(",")}]`;
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stable(record[key])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
 export type CommandOptions = {
   output?: string;
   input?: string;
@@ -168,6 +205,9 @@ export class PostgresOperations {
   async close() {
     await this.pool.end();
   }
+  connect() {
+    return this.pool.connect();
+  }
   async lock() {
     const client = await this.pool.connect(),
       abort = new AbortController();
@@ -251,6 +291,7 @@ export class PostgresOperations {
       await this.pool.query(
         `DO $$BEGIN IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='${role}')THEN CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;END IF;END$$`,
       );
+    await ensurePrivacyRestoreRole(this.pool);
     await this.tool(
       "pg_restore",
       [
@@ -262,6 +303,8 @@ export class PostgresOperations {
       ],
       { input, signal },
     );
+    await restorePrivacyFunctionOwners(this.pool);
+    await restoreQueueSchemaOwner(this.pool);
   }
   async migrations() {
     return (
@@ -270,7 +313,11 @@ export class PostgresOperations {
       )
     ).rows as BackupManifest["migrations"];
   }
-  async verify(migrations: BackupManifest["migrations"], installed = true) {
+  async verify(
+    migrations: BackupManifest["migrations"],
+    installed = true,
+    journal?: AuthoritativeJournal,
+  ) {
     if (
       (
         await this.pool.query(
@@ -299,6 +346,7 @@ export class PostgresOperations {
       )
     )
       throw new OperationError("VERIFICATION_FAILED");
+    await verifyPrivacyFunctionOwners(this.pool);
     const unsafe = await this.pool.query(
       "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attname='workspace_id' AND NOT a.attisdropped) AND c.relname NOT IN('installation','outbox_index','realtime_heads','attachment_jobs','attachment_workspace_turns','notification_jobs','notification_workspace_turns','ai_execution_slots','ai_execution_turns') AND NOT(c.relrowsecurity AND c.relforcerowsecurity)",
     );
@@ -314,16 +362,99 @@ export class PostgresOperations {
     );
     if (exposedExecutionMetadata.rowCount)
       throw new OperationError("VERIFICATION_FAILED");
-    // The setup owner ID is provenance; current authority may have transferred.
+    if (!installed) return;
+    const installation = await this.pool.query(
+      "SELECT id, owner_id, workspace_id, created_at FROM installation WHERE id=1",
+    );
+    const row = installation.rows[0];
     if (
-      installed &&
-      !(
-        await this.pool.query(
-          "SELECT 1 FROM installation i JOIN memberships m ON m.workspace_id=i.workspace_id AND m.role='owner' AND m.state='active' JOIN account a ON a.\"userId\"=m.user_id AND a.\"providerId\"='credential' WHERE i.id=1 AND i.owner_id IS NOT NULL AND a.password IS NOT NULL",
-        )
-      ).rowCount
+      installation.rowCount !== 1 ||
+      row.owner_id == null ||
+      row.workspace_id == null ||
+      row.created_at == null
     )
       throw new OperationError("VERIFICATION_FAILED");
+    const originalCredential = await this.pool.query(
+      'SELECT 1 FROM installation i JOIN account a ON a."userId"=i.owner_id::text AND a."providerId"=\'credential\' WHERE i.id=1 AND i.owner_id IS NOT NULL AND a.password IS NOT NULL',
+    );
+    if (!originalCredential.rowCount)
+      throw new OperationError("VERIFICATION_FAILED");
+    const activeOwner = await this.pool.query(
+      "SELECT 1 FROM installation i JOIN memberships m ON m.workspace_id=i.workspace_id AND m.role='owner' AND m.state='active' JOIN account a ON a.\"userId\"=m.user_id AND a.\"providerId\"='credential' WHERE i.id=1 AND i.owner_id IS NOT NULL AND a.password IS NOT NULL",
+    );
+    if (activeOwner.rowCount) return;
+    if (
+      !journal ||
+      journal.pending_jobs !== 0 ||
+      !/^[0-9a-f]{64}$/i.test(journal.digest)
+    )
+      throw new OperationError("VERIFICATION_FAILED");
+    const proof = await journal.read();
+    const retained = Date.parse(proof.retained_from);
+    const required = Date.parse(journal.required_from);
+    if (
+      !proof.head ||
+      proof.head.cursor !== journal.cursor ||
+      proof.head.digest !== journal.digest ||
+      !Number.isFinite(retained) ||
+      !Number.isFinite(required) ||
+      retained > required
+    )
+      throw new OperationError("VERIFICATION_FAILED");
+    const pending = await this.pool.query(
+      "SELECT privacy_pending_count() AS pending",
+    );
+    if (Number(pending.rows[0]?.pending) !== 0)
+      throw new OperationError("VERIFICATION_FAILED");
+    const jobs = await this.pool.query(
+      "SELECT j.intent, j.receipt, j.subject_id, j.subject_kind, j.workspace_id, w.lifecycle, i.workspace_id AS installation_workspace_id FROM installation i JOIN privacy_jobs j ON j.subject_id::text=i.workspace_id::text AND j.workspace_id::text=i.workspace_id::text JOIN workspaces w ON w.id::text=i.workspace_id::text WHERE i.id=1 AND j.subject_kind='workspace' AND w.lifecycle='deleted' AND j.state='completed' AND j.phase='done' AND j.completed_at IS NOT NULL",
+    );
+    if (jobs.rowCount !== 1) throw new OperationError("VERIFICATION_FAILED");
+    const job = jobs.rows[0];
+    const intent =
+      typeof job.intent === "string" ? JSON.parse(job.intent) : job.intent;
+    const receipt =
+      typeof job.receipt === "string" ? JSON.parse(job.receipt) : job.receipt;
+    const workspaceId = String(job.installation_workspace_id);
+    if (
+      job.subject_kind !== "workspace" ||
+      job.lifecycle !== "deleted" ||
+      String(job.subject_id) !== workspaceId ||
+      String(job.workspace_id) !== workspaceId ||
+      intent?.subject?.kind !== "workspace" ||
+      String(intent?.workspace_id) !== workspaceId ||
+      String(receipt?.ledger_id) !== proof.ledger_id
+    )
+      throw new OperationError("VERIFICATION_FAILED");
+    const stored = await this.pool.query(
+      "SELECT 1 FROM privacy_replay_receipts WHERE ledger_id::text=$1 AND origin_id::text=$2 AND cursor::text=$3 AND digest=$4",
+      [proof.ledger_id, proof.origin_id, proof.head.cursor, proof.head.digest],
+    );
+    if (stored.rowCount !== 1) throw new OperationError("VERIFICATION_FAILED");
+    const headCursor = Number(proof.head.cursor);
+    const matched = proof.records.some((record) => {
+      const body = record.receipt ?? {};
+      const recordIntent =
+        typeof record.intent === "string"
+          ? JSON.parse(record.intent)
+          : record.intent;
+      const recordCursor = Number(body.cursor);
+      return (
+        stable(recordIntent) === stable(intent) &&
+        recordIntent?.subject?.kind === "workspace" &&
+        String(recordIntent?.workspace_id) === workspaceId &&
+        recordIntent.origin_id === proof.origin_id &&
+        body.ledger_id === proof.ledger_id &&
+        body.ledger_id === receipt.ledger_id &&
+        String(body.cursor) === String(receipt.cursor) &&
+        body.digest === receipt.digest &&
+        Number.isInteger(recordCursor) &&
+        recordCursor >= 0 &&
+        Number.isInteger(headCursor) &&
+        recordCursor <= headCursor
+      );
+    });
+    if (!matched) throw new OperationError("VERIFICATION_FAILED");
   }
   async verifyFiles(root: string) {
     const attachments = (

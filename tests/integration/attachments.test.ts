@@ -464,7 +464,7 @@ test("actual image dimensions, pixel count, animation and MIME mismatch reject w
   });
   await service.tick(jobs);
 });
-test("stop cancels an abandoned external output, drains bounded work and fences any late put before another worker recovers", async () => {
+test("stop reports an unsettled writer and fences its late put before another worker recovers", async () => {
   const f = await fixture();
   let entered!: () => void, unlock!: () => void, lateDeleted!: () => void;
   const gate = new Promise<void>((resolve) => (entered = resolve)),
@@ -493,8 +493,8 @@ test("stop cancels an abandoned external output, drains bounded work and fences 
     run = worker.tick(jobs);
   await gate;
   const started = Date.now();
-  await worker.stop();
-  expect(Date.now() - started).toBeLessThan(1500);
+  await expect(worker.stop()).rejects.toMatchObject({ name: "TimeoutError" });
+  expect(Date.now() - started).toBeLessThan(12000);
   expect((await worker.get(f.visitor, uploaded.id)).state).toBe("processing");
   unlock();
   await run;

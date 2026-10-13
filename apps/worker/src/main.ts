@@ -5,6 +5,11 @@ import { startWebhookWorker } from "./handlers/webhooks.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { loadConfig } from "../../../packages/contracts/src/config.js";
 import { schemaReady } from "../../../packages/db/src/migrate.js";
+import {
+  createPrivacyRuntime,
+  type PrivacyRuntime,
+} from "../../api/src/privacy-runtime.js";
+import { startPrivacyWorker } from "./handlers/privacy.js";
 import { OutboxDispatcher } from "../../../packages/adapters/src/queue/outbox.js";
 import { NotificationService } from "../../../packages/domain/src/notifications/service.js";
 import { createStorage } from "../../api/src/storage.js";
@@ -29,6 +34,8 @@ let pool: Pool | undefined, tenant: Pool | undefined;
 let dispatcher: OutboxDispatcher | undefined;
 let attachments: ReturnType<typeof startAttachmentWorker> | undefined;
 let notifications: ReturnType<typeof startNotificationWorker> | undefined;
+let runtime: PrivacyRuntime | undefined;
+let privacy: ReturnType<typeof startPrivacyWorker> | undefined;
 let knowledge: ReturnType<typeof startKnowledgeImportWorker> | undefined;
 let assignment: ReturnType<typeof startServiceCycleWorker> | undefined;
 let sla: ReturnType<typeof startServiceCycleWorker> | undefined;
@@ -42,21 +49,46 @@ let startup: Promise<void> = Promise.resolve();
 async function cleanup() {
   cleanupPromise ??= (async () => {
     if (timer) clearInterval(timer);
-    await dispatcher?.stop();
-    await Promise.all([
-      attachments?.stop(),
+    const failures: unknown[] = [];
+    const run = async (work: Promise<unknown> | undefined) => {
+      try {
+        await work;
+      } catch (error) {
+        failures.push(error);
+      }
+    };
+    const privacyStop = privacy?.stop();
+    const runtimeStop = runtime?.stop();
+    const attachmentStop = attachments?.stop();
+    const early = Promise.allSettled([
+      privacyStop,
+      runtimeStop,
+      attachmentStop,
+    ]);
+    for (const result of await early) {
+      if (result.status === "rejected") failures.push(result.reason);
+    }
+    await run(dispatcher?.stop());
+    const workers = await Promise.allSettled([
       notifications ? notifications.stop() : service?.stop(),
       knowledge?.stop(),
       assignment?.stop(),
       sla?.stop(),
       webhooks?.stop(),
     ]);
-    await Promise.all([
+    for (const result of workers) {
+      if (result.status === "rejected") failures.push(result.reason);
+    }
+    const pools = await Promise.allSettled([
       pool?.end(),
       tenant?.end(),
       serviceTenant?.end(),
       webhookTenant?.end(),
     ]);
+    for (const result of pools) {
+      if (result.status === "rejected") failures.push(result.reason);
+    }
+    if (failures.length > 0) throw failures[0];
   })();
   return cleanupPromise;
 }
@@ -110,23 +142,7 @@ async function start() {
     connectionTimeoutMillis: 5000,
   });
   const port = createNotificationPort(config);
-  service = new NotificationService(tenant, port, config);
-  dispatcher = new OutboxDispatcher(tenant, pool, config.jobUrl);
-  await dispatcher.start();
-  if (stopping) return;
-  await dispatcher.consume((tx, event) => service!.schedule(tx, event));
-  if (stopping) return;
-  attachments = startAttachmentWorker(tenant, pool, createStorage(config));
-  notifications = startNotificationWorker(tenant, pool, port, config, service);
-  knowledge = startKnowledgeImportWorker(
-    pool,
-    new ImportsService(tenant, createKnowledgeFetchPort()),
-  );
-  serviceTenant = new Pool({
-    connectionString: config.tenantUrl,
-    max: 4,
-    connectionTimeoutMillis: 5000,
-  });
+  const storage = createStorage(config);
   const serviceBlocked = async () => {
     try {
       return (
@@ -137,6 +153,42 @@ async function start() {
       return true;
     }
   };
+  runtime = await createPrivacyRuntime(
+    config,
+    tenant,
+    pool,
+    storage,
+    async () => false,
+  );
+  if (stopping) return;
+  service = new NotificationService(tenant, port, config);
+  dispatcher = new OutboxDispatcher(tenant, pool, config.jobUrl);
+  await dispatcher.start();
+  if (stopping) return;
+  await dispatcher.consume((tx, event) => service!.schedule(tx, event));
+  if (stopping) return;
+  privacy = startPrivacyWorker(
+    runtime.privacy,
+    runtime.retention,
+    pool,
+    serviceBlocked,
+  );
+  attachments = startAttachmentWorker(
+    tenant,
+    pool,
+    storage,
+    runtime.writerOptions,
+  );
+  notifications = startNotificationWorker(tenant, pool, port, config, service);
+  knowledge = startKnowledgeImportWorker(
+    pool,
+    new ImportsService(tenant, createKnowledgeFetchPort()),
+  );
+  serviceTenant = new Pool({
+    connectionString: config.tenantUrl,
+    max: 4,
+    connectionTimeoutMillis: 5000,
+  });
   webhookTenant = new Pool({
     connectionString: config.tenantUrl,
     max: 3,

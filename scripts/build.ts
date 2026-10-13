@@ -6,6 +6,7 @@ await build({
     worker: "apps/worker/src/main.ts",
     migrate: "packages/db/src/migrate.ts",
     setup: "apps/api/src/cli/setup.ts",
+    "privacy-operations": "apps/api/src/cli/privacy-operations.ts",
     ...(existsSync("scripts/operations.ts")
       ? { operations: "scripts/operations.ts" }
       : {}),

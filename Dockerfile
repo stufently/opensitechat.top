@@ -16,7 +16,7 @@ COPY --chown=node:node --from=build /app/node_modules ./node_modules
 COPY --chown=node:node --from=build /app/dist ./dist
 COPY --chown=node:node --from=build /app/packages/db/migrations ./packages/db/migrations
 COPY --chown=node:node --from=build /app/deploy/compose ./deploy/compose
-RUN mkdir -p /app/.data/files /app/.data/cli /app/.data/operations && chmod 700 /app/.data /app/.data/files /app/.data/cli /app/.data/operations && chown -R node:node /app/.data
+RUN mkdir -p /app/.data/files /app/.data/cli /app/.data/operations /app/.data/portability-spool && chmod 700 /app/.data /app/.data/files /app/.data/cli /app/.data/operations /app/.data/portability-spool && chown -R node:node /app/.data
 USER node
 EXPOSE 4000
 CMD ["node", "dist/api.mjs"]

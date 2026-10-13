@@ -11,12 +11,16 @@ x-app: &app
     JOB_DATABASE_URL: postgresql://osc_job:${JOB_DB_PASSWORD:?}@postgres:5432/opensitechat
     REALTIME_DATABASE_URL: postgresql://osc_realtime:${REALTIME_DB_PASSWORD:?}@postgres:5432/opensitechat
     STORAGE_PATH: /app/.data/files
+    PORTABILITY_SPOOL_PATH: /app/.data/portability-spool
     TMPDIR: /var/tmp
     OPERATIONS_STATE_PATH: ${OPERATIONS_STATE_PATH:-}
   volumes:
     - '${OSC_FILES_MOUNT:-files}:/app/.data/files'
+    - '${OSC_PORTABILITY_SPOOL_MOUNT:-portability_spool}:/app/.data/portability-spool'
     - '${OSC_OPERATIONS_MOUNT:-operations}:/app/.data/operations'
     - '${OSC_CLI_MOUNT:-cli_profiles}:/app/.data/cli'
+    - '${OSC_PRIVACY_JOURNAL_MOUNT:-/var/lib/opensitechat/privacy-journal}:/var/lib/opensitechat/privacy-journal'
+    - '${OSC_PRIVACY_JOURNAL_MIRROR_MOUNT:-/var/lib/opensitechat/privacy-journal-mirror}:/var/lib/opensitechat/privacy-journal-mirror'
 services:
   postgres:
     image: pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d
@@ -45,6 +49,18 @@ services:
     <<: *app
     command: [node, dist/worker.mjs]
     depends_on: {migrate: {condition: service_completed_successfully}}
+  privacy:
+    <<: *app
+    user: "1000:1000"
+    restart: "no"
+    profiles: ["privacy"]
+    command: [node, dist/privacy-operations.mjs]
+    volumes:
+      - '${OSC_FILES_MOUNT:-files}:/app/.data/files'
+      - '${OSC_PORTABILITY_SPOOL_MOUNT:-portability_spool}:/app/.data/portability-spool'
+      - '${OSC_OPERATIONS_MOUNT:-operations}:/app/.data/operations'
+      - '${OSC_PRIVACY_JOURNAL_MOUNT:-/var/lib/opensitechat/privacy-journal}:/var/lib/opensitechat/privacy-journal'
+      - '${OSC_PRIVACY_JOURNAL_MIRROR_MOUNT:-/var/lib/opensitechat/privacy-journal-mirror}:/var/lib/opensitechat/privacy-journal-mirror'
   proxy:
     image: caddy:2.11.4-alpine@sha256:5f5c8640aae01df9654968d946d8f1a56c497f1dd5c5cda4cf95ab7c14d58648
     labels: {io.opensitechat.installation: '${OSC_INSTALLATION_ID:-manual}'}
@@ -55,6 +71,7 @@ services:
     depends_on: {api: {condition: service_healthy}}
 volumes:
   files: {labels: {io.opensitechat.installation: '${OSC_INSTALLATION_ID:-manual}'}}
+  portability_spool: {labels: {io.opensitechat.installation: '${OSC_INSTALLATION_ID:-manual}'}}
   operations: {labels: {io.opensitechat.installation: '${OSC_INSTALLATION_ID:-manual}'}}
   cli_profiles: {labels: {io.opensitechat.installation: '${OSC_INSTALLATION_ID:-manual}'}}
   database: {labels: {io.opensitechat.installation: '${OSC_INSTALLATION_ID:-manual}'}}

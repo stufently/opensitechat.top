@@ -57,6 +57,9 @@ type GenerationCompletion = {
   id: string;
   lease: string;
   intent?: AccountingIntent;
+  errorCode: string | null;
+  priced: boolean;
+  invoked: boolean;
   persisted: boolean;
   busy: boolean;
 };
@@ -650,7 +653,7 @@ export class AIService {
         pending_unknown: Number(
           (
             await tx.query(
-              "SELECT count(*) FROM ai_call_ledger WHERE state IN('reserved','unknown')",
+              "SELECT ((SELECT count(*) FROM ai_call_ledger WHERE state IN('reserved','unknown'))+COALESCE((SELECT sum(pending_calls) FROM privacy_call_totals),0)) AS count",
             )
           ).rows[0].count,
         ),
@@ -664,12 +667,60 @@ export class AIService {
           "SELECT state,count(*)::int AS count FROM ai_call_ledger GROUP BY state ORDER BY state",
         )
       ).rows;
+      const totals = (
+        await tx.query(
+          "SELECT COALESCE(sum(used_calls),0) AS used_calls, COALESCE(sum(pending_calls),0) AS pending_calls FROM privacy_call_totals",
+        )
+      ).rows[0];
+      const by = new Map<string, number>(
+        counts.map((row: { state: string; count: number }) => [
+          row.state,
+          Number(row.count),
+        ]),
+      );
+      const pending = Number(totals.pending_calls);
+      const consumed = Number(totals.used_calls) - pending;
+      by.set("unknown", (by.get("unknown") ?? 0) + pending);
+      by.set("used", (by.get("used") ?? 0) + consumed);
+      const merged = [...by.entries()]
+        .filter(([, count]) => count !== 0)
+        .map(([state, count]) => ({ state, count }))
+        .sort((a, b) => (a.state < b.state ? -1 : a.state > b.state ? 1 : 0));
       const unresolved = (
         await tx.query(
-          "SELECT r.id,r.site_id,r.created_at,r.error_code,u.funding,u.state AS usage_state FROM ai_runs r JOIN ai_call_ledger c ON c.run_id=r.id AND c.workspace_id=r.workspace_id LEFT JOIN ai_usage_reservations u ON u.run_id=r.id AND u.workspace_id=r.workspace_id WHERE c.state='unknown' ORDER BY r.created_at,r.id LIMIT 20",
+          `SELECT id,site_id,created_at,error_code,funding,usage_state FROM (
+             SELECT r.id,r.site_id,r.created_at,r.error_code,u.funding,u.state AS usage_state
+             FROM ai_runs r
+             JOIN ai_call_ledger c ON c.run_id=r.id AND c.workspace_id=r.workspace_id
+             LEFT JOIN ai_usage_reservations u ON u.run_id=r.id AND u.workspace_id=r.workspace_id
+             WHERE c.state='unknown'
+             UNION
+             SELECT id,site_id,created_at,error_code,funding,usage_state
+             FROM privacy_ai_disabled_unresolved($1,$2)
+           ) q ORDER BY created_at,id LIMIT 20`,
+          [actor.membershipId, actor.userId],
         )
       ).rows;
-      return { counts, pending_limit: 5, unresolved };
+      const role = (
+        await tx.query(
+          "SELECT role FROM memberships WHERE id=$1 AND user_id=$2 AND state='active'",
+          [actor.membershipId, actor.userId],
+        )
+      ).rows[0]?.role;
+      const anonymous_unresolved =
+        role === "owner"
+          ? (
+              await tx.query(
+                "SELECT id,funding,state,amount_micros,call_pending FROM privacy_financial_records WHERE state IN('reserved','unknown') OR call_pending ORDER BY created_at,id LIMIT 20",
+              )
+            ).rows
+          : [];
+      return {
+        counts: merged,
+        pending_limit: 5,
+        unresolved,
+        anonymous_unresolved,
+      };
     });
   }
   async configureBudget(
@@ -736,7 +787,27 @@ export class AIService {
               [id],
             )
           ).rows[0];
-          if (!run) throw new DomainError(404, "NOT_FOUND");
+          if (!run) {
+            const gate = (
+              await tx.query(
+                "SELECT privacy_ai_disabled_resolve_unpriced($1,$2,$3,$4,$5) AS status",
+                [
+                  id,
+                  current.membershipId,
+                  current.userId,
+                  input.proof,
+                  input.reason,
+                ],
+              )
+            ).rows[0].status;
+            if (gate === "idempotent" || gate === "resolved")
+              return { resolved: true };
+            if (gate === "conflict")
+              throw new DomainError(409, "USAGE_RESERVATION_CONFLICT");
+            if (gate === "invalid")
+              throw new DomainError(422, "INVALID_USAGE_RESOLUTION");
+            throw new DomainError(404, "NOT_FOUND");
+          }
           if (run.state !== "unknown") {
             const prior = (
               await tx.query(
@@ -772,6 +843,19 @@ export class AIService {
         ]);
         return { resolved: true };
       },
+      true,
+    );
+  }
+  async reconcileAnonymous(
+    actor: Member,
+    financialId: string,
+    input: Parameters<UsageBudgetService["reconcileAnonymous"]>[3],
+  ) {
+    return memberTx(
+      this.pool,
+      actor,
+      (tx, current) =>
+        this.budget.reconcileAnonymous(tx, current, financialId, input),
       true,
     );
   }
@@ -869,7 +953,7 @@ export class AIService {
           Number(
             (
               await tx.query(
-                "SELECT count(*) FROM ai_call_ledger WHERE state IN('reserved','unknown')",
+                "SELECT ((SELECT count(*) FROM ai_call_ledger WHERE state IN('reserved','unknown'))+COALESCE((SELECT sum(pending_calls) FROM privacy_call_totals),0)) AS count",
               )
             ).rows[0].count,
           ) >= 5
@@ -899,7 +983,7 @@ export class AIService {
           Number(
             (
               await tx.query(
-                "SELECT count(*)FROM ai_call_ledger WHERE site_id=$1 AND period=date_trunc('month',now()AT TIME ZONE'UTC')::date AND state<>'released'",
+                "SELECT ((SELECT count(*) FROM ai_call_ledger WHERE site_id=$1 AND period=date_trunc('month',now() AT TIME ZONE 'UTC')::date AND state<>'released')+COALESCE((SELECT sum(used_calls) FROM privacy_call_totals WHERE site_id=$1 AND period=date_trunc('month',now() AT TIME ZONE 'UTC')::date),0)) AS count",
                 [conv.site_id],
               )
             ).rows[0].count,
@@ -1021,19 +1105,89 @@ export class AIService {
     return publicRow;
   }
   async get(actor: Member, id: string) {
-    return memberTx(this.pool, actor, async (tx) => {
+    return memberTx(this.pool, actor, async (tx, current) => {
       const row = (
         await tx.query(
           "SELECT r.*,u.state AS usage_state FROM ai_runs r LEFT JOIN ai_usage_reservations u ON u.run_id=r.id AND u.workspace_id=r.workspace_id WHERE r.id=$1",
           [id],
         )
       ).rows[0];
-      if (!row || row.execution_kind === "activation")
+      if (row?.execution_kind === "activation")
         throw new DomainError(404, "NOT_FOUND");
-      return this.visibleRun(tx, row);
+      if (row) return this.visibleRun(tx, row);
+      const held = (
+        await tx.query("SELECT * FROM privacy_ai_disabled_status($1,$2,$3)", [
+          id,
+          current.membershipId,
+          current.userId,
+        ])
+      ).rows[0];
+      if (!held) throw new DomainError(404, "NOT_FOUND");
+      return {
+        id: held.id,
+        state: "suppressed",
+        answer: null,
+        citation_ids: [],
+        citations: [],
+        error_code: held.error_code,
+        usage_state: held.usage_state,
+        finished_at: held.finished_at,
+        created_at: held.created_at,
+        execution_kind: held.execution_kind,
+      };
     });
   }
+  private unpricedLedger(
+    priced: boolean,
+    errorCode: string | null,
+    generatedInvoked: boolean,
+  ) {
+    if (priced) return null;
+    if (
+      !generatedInvoked ||
+      errorCode === "BUSY" ||
+      errorCode === "AUTH_UNAVAILABLE" ||
+      errorCode === "INPUT_LIMIT"
+    )
+      return "released";
+    if (!errorCode) return "used";
+    return "unknown";
+  }
+  private async completeDisabled(
+    tx: TenantTx,
+    id: string,
+    lease: string,
+    intent: AccountingIntent,
+    errorCode: string | null,
+    priced: boolean,
+    generatedInvoked: boolean,
+  ) {
+    const done = (
+      await tx.query(
+        "SELECT privacy_ai_disabled_completion($1,$2,$3,$4,$5,true,$6) AS ok",
+        [
+          id,
+          lease,
+          intent.kind,
+          intent.payload,
+          errorCode,
+          this.unpricedLedger(priced, errorCode, generatedInvoked),
+        ],
+      )
+    ).rows[0].ok;
+    return Boolean(done);
+  }
   private async visibleRun(tx: TenantTx, row: any) {
+    const visible = await tx.query(
+      `SELECT 1 FROM conversations c
+       JOIN visitors v ON v.workspace_id=c.workspace_id AND v.site_id=c.site_id AND v.id=c.visitor_id
+       JOIN sites s ON s.workspace_id=c.workspace_id AND s.id=c.site_id
+       JOIN workspaces w ON w.id=c.workspace_id
+       WHERE c.id=$1 AND c.workspace_id=$2 AND v.deleted_at IS NULL
+         AND s.state='active' AND w.lifecycle='active'`,
+      [row.conversation_id, tx.workspaceId],
+    );
+    if (!visible.rowCount) throw new DomainError(404, "NOT_FOUND");
     if (row.state === "succeeded" && !(await this.lock(tx, row)))
       return this.projection({
         ...row,
@@ -1276,12 +1430,18 @@ export class AIService {
     id: string,
     lease: string,
     intent: AccountingIntent,
+    errorCode: string | null,
+    priced: boolean,
+    invoked: boolean,
   ) {
     const completion: GenerationCompletion = {
       workspaceId,
       id,
       lease,
       intent,
+      errorCode,
+      priced,
+      invoked,
       persisted: false,
       busy: false,
     };
@@ -1306,7 +1466,18 @@ export class AIService {
                 [completion.id, completion.lease],
               )
             ).rows[0];
-            if (!run) return false;
+            if (!run) {
+              if (!completion.intent) return false;
+              return this.completeDisabled(
+                tx,
+                completion.id,
+                completion.lease,
+                completion.intent,
+                completion.errorCode,
+                completion.priced,
+                completion.invoked,
+              );
+            }
             await tx.query(
               "UPDATE ai_runs SET generation_finished_at=COALESCE(generation_finished_at,now()) WHERE id=$1",
               [completion.id],
@@ -1454,7 +1625,7 @@ export class AIService {
             Number(
               (
                 await tx.query(
-                  "SELECT count(*) AS n FROM ai_call_ledger WHERE state IN('reserved','unknown')",
+                  "SELECT ((SELECT count(*) FROM ai_call_ledger WHERE state IN('reserved','unknown'))+COALESCE((SELECT sum(pending_calls) FROM privacy_call_totals),0)) AS n",
                 )
               ).rows[0].n,
             ) >= 5
@@ -1464,7 +1635,7 @@ export class AIService {
             Number(
               (
                 await tx.query(
-                  "SELECT count(*) AS n FROM ai_call_ledger WHERE site_id=$1 AND period=date_trunc('month',now() AT TIME ZONE 'UTC')::date AND state<>'released'",
+                  "SELECT ((SELECT count(*) FROM ai_call_ledger WHERE site_id=$1 AND period=date_trunc('month',now() AT TIME ZONE 'UTC')::date AND state<>'released')+COALESCE((SELECT sum(used_calls) FROM privacy_call_totals WHERE site_id=$1 AND period=date_trunc('month',now() AT TIME ZONE 'UTC')::date),0)) AS n",
                   [run.site_id],
                 )
               ).rows[0].n,
@@ -1768,7 +1939,11 @@ export class AIService {
       generatedInvoked = false;
     let timedOut = false;
     let completionTask: Promise<void> | undefined;
-    const rememberCompletion = (intent: AccountingIntent) => {
+    const rememberCompletion = (
+      intent: AccountingIntent,
+      errorCode: string | null,
+      invoked: boolean,
+    ) => {
       // Registration happens synchronously before this first persistence attempt.
       // The owned record survives failure of either completion or terminal writes.
       const task = this.deferGenerationCompletion(
@@ -1776,6 +1951,9 @@ export class AIService {
         id,
         claim.lease,
         intent,
+        errorCode,
+        Boolean(claim.price),
+        invoked,
       )
         .catch(() => {})
         .finally(() => this.lateSettlements.delete(task));
@@ -1804,16 +1982,20 @@ export class AIService {
       void generated.then(
         (value) => {
           generatedSettled = true;
-          rememberCompletion(this.intent(claim.price, value, undefined));
+          rememberCompletion(
+            this.intent(claim.price, value, undefined),
+            null,
+            true,
+          );
         },
         (error) => {
           generatedSettled = true;
+          const code =
+            error instanceof AIProviderError ? error.code : "PROVIDER_FAILED";
           rememberCompletion(
-            this.intent(
-              claim.price,
-              undefined,
-              error instanceof AIProviderError ? error.code : "PROVIDER_FAILED",
-            ),
+            this.intent(claim.price, undefined, code),
+            code,
+            true,
           );
         },
       );
@@ -1856,6 +2038,8 @@ export class AIService {
         generatedInvoked
           ? this.intent(claim.price, result, errorCode)
           : { kind: "release", payload: { proof: "NOT_STARTED" } },
+        errorCode ?? null,
+        generatedInvoked,
       );
     await completionTask;
     try {
@@ -1869,7 +2053,34 @@ export class AIService {
             [id, claim.lease],
           )
         ).rows[0];
-        if (!run) return;
+        if (!run) {
+          // Timeout with the provider still unresolved keeps the slot and the
+          // running row. The provider promise completes through flush later.
+          if (!(generatedSettled || !generatedInvoked)) return;
+          const accepted = await this.completeDisabled(
+            tx,
+            id,
+            claim.lease,
+            generatedInvoked
+              ? this.intent(claim.price, result, errorCode)
+              : { kind: "release", payload: { proof: "NOT_STARTED" } },
+            errorCode ?? null,
+            Boolean(claim.price),
+            generatedInvoked,
+          );
+          if (
+            accepted &&
+            claim.run.execution_kind === "autopilot" &&
+            claim.run.conversation_id
+          )
+            await handoffAutopilot(
+              tx,
+              claim.run.conversation_id,
+              errorCode ?? "PROVIDER_HANDOFF",
+              claim.run.handling_version,
+            );
+          return;
+        }
         await tx.query(
           "DELETE FROM scheduler_due WHERE kind='ai.run'AND ref_id=$1",
           [id],

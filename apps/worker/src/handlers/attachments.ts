@@ -5,8 +5,11 @@ export function startAttachmentWorker(
   tenant: Pool,
   jobs: Pool,
   storage: StoragePort,
+  writerOptions?: { writerOriginId: string; storageKind: "local" | "remote" },
 ) {
-  const service = new AttachmentService(tenant, storage);
+  const service = writerOptions
+    ? new AttachmentService(tenant, storage, writerOptions)
+    : new AttachmentService(tenant, storage);
   let processing = false,
     collecting = false;
   const pending = new Set<Promise<void>>();

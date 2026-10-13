@@ -2,32 +2,40 @@ import { expect, it } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { watch, existsSync } from "node:fs";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
-import { DockerRuntime } from "../../scripts/operations/runtime.js";
+import { fileURLToPath } from "node:url";
+import {
+  createInstallation,
+  DockerRuntime,
+  readInstallation,
+} from "../../scripts/operations/runtime.js";
 import { runPrivateCommand } from "../../scripts/operations/postgres.js";
 it("actually terminates a hanging owned health child at its requested seven-second bound", async () => {
-  const root = await mkdtemp("/var/tmp/osc-runtime-deadline-"),
-    finished = join(root, "child-finished"),
+  const parent = await mkdtemp("/var/tmp/osc-runtime-deadline-"),
+    directory = join(parent, "install"),
+    finished = join(parent, "child-finished"),
     abort = new AbortController();
   const script = `import{writeFileSync}from'node:fs';process.on('SIGTERM',()=>{writeFileSync(${JSON.stringify(finished)},'finished');process.exit(0);});setInterval(()=>{},10000);`;
-  const watcher = watch(root, () => {
-    if (existsSync(finished)) abort.abort();
-  });
-  const fallback = setTimeout(() => abort.abort(), 8000),
-    started = Date.now();
+  let watcher: ReturnType<typeof watch> | undefined;
+  let fallback: ReturnType<typeof setTimeout> | undefined;
   try {
+    const installation = await createInstallation(directory, {
+      appOwned: false,
+      image: `sha256:${"a".repeat(64)}`,
+      publicUrl: "https://deadline.example.test",
+      templateDirectory: fileURLToPath(
+        new URL("../../deploy/compose", import.meta.url),
+      ),
+    });
+    const { env } = await readInstallation(directory);
+    watcher = watch(parent, () => {
+      if (existsSync(finished)) abort.abort();
+    });
+    fallback = setTimeout(() => abort.abort(), 8000);
+    const started = Date.now();
     const runtime = new DockerRuntime(
-      root,
-      {
-        schema_version: 1,
-        installation_id: randomUUID(),
-        project: `osc-test-${randomUUID().slice(0, 8)}`,
-        image: `sha256:${"a".repeat(64)}`,
-        public_url: "https://deadline.example.test",
-        storage: "local",
-        created_at: new Date().toISOString(),
-      },
-      {},
+      directory,
+      installation,
+      env,
       async (_command, _args, options) =>
         runPrivateCommand(
           process.execPath,
@@ -41,9 +49,9 @@ it("actually terminates a hanging owned health child at its requested seven-seco
     expect(existsSync(finished)).toBe(true);
     expect(Date.now() - started).toBeLessThan(7700);
   } finally {
-    clearTimeout(fallback);
-    watcher.close();
+    if (fallback) clearTimeout(fallback);
+    watcher?.close();
     abort.abort();
-    await rm(root, { recursive: true, force: true });
+    await rm(parent, { recursive: true, force: true });
   }
 }, 12000);

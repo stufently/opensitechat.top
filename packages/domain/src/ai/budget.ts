@@ -85,6 +85,64 @@ function funding(value: unknown): asserts value is Funding {
   if (!["byok", "selfhosted", "platform"].includes(value as string))
     throw new DomainError(422, "INVALID_FUNDING");
 }
+
+export type AnonymousReconciliation =
+  | { kind: "settle"; actual: ActualUsage }
+  | { kind: "release"; proof: "NOT_STARTED" | "PROVIDER_CONFIRMED_ZERO" }
+  | { kind: "used"; acknowledge: true };
+
+function anonymousPrice(price: unknown): PriceSnapshot | null {
+  if (!price || typeof price !== "object" || Array.isArray(price)) return null;
+  const p = price as Record<string, unknown>;
+  const rates = [
+    "input_micros_per_million",
+    "output_micros_per_million",
+    "reasoning_micros_per_million",
+  ] as const;
+  const maxes = [
+    "max_input_tokens",
+    "max_output_tokens",
+    "max_reasoning_tokens",
+    "max_attempts",
+  ] as const;
+  if (
+    [...rates, ...maxes].some((key) => p[key] === undefined || p[key] === null)
+  )
+    return null;
+  const rate = (value: unknown) =>
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+      ? String(value)
+      : typeof value === "string" && /^(0|[1-9][0-9]{0,18})$/.test(value)
+        ? value
+        : null;
+  const parsed = rates.map((key) => rate(p[key]));
+  if (parsed.some((value) => value === null)) return null;
+  if (
+    maxes.some(
+      (key) =>
+        typeof p[key] !== "number" || !Number.isSafeInteger(p[key] as number),
+    )
+  )
+    return null;
+  try {
+    return validatePriceSnapshot({
+      provider: "anonymous",
+      model: "anonymous",
+      version: "anonymous",
+      currency: "USD",
+      input_micros_per_million: parsed[0] as string,
+      output_micros_per_million: parsed[1] as string,
+      reasoning_micros_per_million: parsed[2] as string,
+      max_input_tokens: p.max_input_tokens as number,
+      max_output_tokens: p.max_output_tokens as number,
+      max_reasoning_tokens: p.max_reasoning_tokens as number,
+      max_attempts: p.max_attempts as number,
+      usage_lookup: false,
+    });
+  } catch {
+    return null;
+  }
+}
 async function workspace(tx: TenantTx, admission = true) {
   const row = (
     await tx.query("SELECT lifecycle FROM workspaces WHERE id=$1 FOR UPDATE", [
@@ -435,7 +493,7 @@ export class UsageBudgetService {
       Number(
         (
           await tx.query(
-            "SELECT count(*) n FROM ai_usage_reservations WHERE state IN('reserved','unknown')",
+            "SELECT ((SELECT count(*) FROM ai_usage_reservations WHERE state IN('reserved','unknown'))+(SELECT count(*) FROM privacy_financial_records WHERE state IN('reserved','unknown')))::int n",
           )
         ).rows[0].n,
       ) >= 5
@@ -789,7 +847,7 @@ export class UsageBudgetService {
       pending = Number(
         (
           await tx.query(
-            "SELECT count(*) n FROM ai_usage_reservations WHERE state IN('reserved','unknown')",
+            "SELECT ((SELECT count(*) FROM ai_usage_reservations WHERE state IN('reserved','unknown'))+(SELECT count(*) FROM privacy_financial_records WHERE state IN('reserved','unknown')))::int n",
           )
         ).rows[0].n,
       );
@@ -809,5 +867,93 @@ export class UsageBudgetService {
             BigInt(a.limit_micros),
         ),
     };
+  }
+  async reconcileAnonymous(
+    tx: TenantTx,
+    actor: Member,
+    financialId: string,
+    input: AnonymousReconciliation,
+  ): Promise<void> {
+    uuid(financialId);
+    await workspace(tx);
+    const current = await member(tx, actor, "owner");
+    if (!input || !["settle", "release", "used"].includes(input.kind))
+      throw new DomainError(422, "INVALID_USAGE_RESOLUTION");
+    const row = (
+      await tx.query(
+        "SELECT id,state,call_pending,amount_micros,settled_micros,funding,external_usage_id,price || jsonb_build_object('input_micros_per_million',price->>'input_micros_per_million','output_micros_per_million',price->>'output_micros_per_million','reasoning_micros_per_million',price->>'reasoning_micros_per_million') AS price,resolution_kind,resolution_proof FROM privacy_financial_records WHERE id=$1",
+        [financialId],
+      )
+    ).rows[0];
+    if (!row) throw new DomainError(404, "NOT_FOUND");
+    if (row.funding === "platform")
+      throw new DomainError(403, "PLATFORM_FINANCE_REQUIRED");
+    let actual: ActualUsage | null = null;
+    let proof: string | null = null;
+    if (input.kind === "settle") {
+      const price = anonymousPrice(row.price);
+      if (!price) throw new DomainError(503, "PRIVACY_PRICE_UNAVAILABLE");
+      actual = input.actual;
+      const cost = actualCost(price, actual);
+      if (BigInt(cost) > BigInt(row.amount_micros))
+        throw new DomainError(409, "USAGE_BOUND_EXCEEDED");
+    } else if (input.kind === "release") {
+      if (!["NOT_STARTED", "PROVIDER_CONFIRMED_ZERO"].includes(input.proof))
+        throw new DomainError(422, "USAGE_ZERO_PROOF_REQUIRED");
+      if (row.state === "unknown" && input.proof === "NOT_STARTED")
+        throw new DomainError(409, "USAGE_RESERVATION_CONFLICT");
+      proof = input.proof;
+    } else {
+      if (input.acknowledge !== true)
+        throw new DomainError(422, "UNKNOWN_RESOLUTION_ACK_REQUIRED");
+      const price = row.price ?? {};
+      if (
+        row.state !== "settled" &&
+        (BigInt(row.amount_micros) !== 0n ||
+          price.max_input_tokens !== undefined ||
+          price.input_micros_per_million != null ||
+          price.output_micros_per_million != null ||
+          price.reasoning_micros_per_million != null)
+      )
+        throw new DomainError(422, "INVALID_USAGE_RESOLUTION");
+    }
+    try {
+      await tx.query(
+        "SELECT privacy_reconcile_financial($1,$2,$3,$4,$5::jsonb,$6)",
+        [
+          financialId,
+          current.membershipId,
+          current.userId,
+          input.kind,
+          actual
+            ? {
+                input_tokens: actual.input_tokens,
+                output_tokens: actual.output_tokens,
+                reasoning_tokens: actual.reasoning_tokens,
+                attempts: actual.attempts,
+                ...(actual.external_usage_id
+                  ? { external_usage_id: actual.external_usage_id }
+                  : {}),
+              }
+            : null,
+          proof,
+        ],
+      );
+    } catch (error) {
+      const code = (error as { message?: string }).message;
+      const statuses: Record<string, number> = {
+        NOT_FOUND: 404,
+        INVALID_USAGE_RESOLUTION: 422,
+        USAGE_ZERO_PROOF_REQUIRED: 422,
+        PLATFORM_FINANCE_REQUIRED: 403,
+        PRIVACY_PRICE_UNAVAILABLE: 503,
+        INVALID_USAGE: 422,
+        USAGE_OVERFLOW: 422,
+        USAGE_BOUND_EXCEEDED: 409,
+        USAGE_RESERVATION_CONFLICT: 409,
+      };
+      if (code && statuses[code]) throw new DomainError(statuses[code]!, code);
+      throw error;
+    }
   }
 }

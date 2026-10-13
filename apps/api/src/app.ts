@@ -25,6 +25,11 @@ import { registerReporting } from "./routes/reporting.js";
 import { registerVisitorIdentity } from "./routes/visitor-identity.js";
 import type { VisitorMailAdapter } from "../../../packages/domain/src/identity/email-links.js";
 import cors from "@fastify/cors";
+import {
+  createPrivacyRuntime,
+  type PrivacyRuntime,
+} from "./privacy-runtime.js";
+import { registerPrivacy } from "./routes/privacy.js";
 import { serializeRequest } from "./plugins/logging.js";
 import { Pool } from "pg";
 import { registerAdministration } from "./routes/administration.js";
@@ -91,6 +96,12 @@ export async function buildApp(
 
   const pool = new Pool({ connectionString: config.tenantUrl, max: 10 });
   const authPool = new Pool({ connectionString: config.authUrl, max: 5 });
+  const jobs = new Pool({ connectionString: config.jobUrl, max: 2 });
+  let closeOwnsPools = false;
+  let runtime: PrivacyRuntime | undefined;
+  let aiTimer: ReturnType<typeof setInterval> | undefined;
+  let watchdogTimer: ReturnType<typeof setInterval> | undefined;
+  let watchdogPending: Promise<void> | undefined;
   app.addHook("onRequest", async (request) => {
     const path = new URL(request.url, "http://localhost").pathname;
     if (
@@ -134,116 +145,127 @@ export async function buildApp(
       },
     });
   });
-  const auth = createAuth(authPool, config);
-  await registerRealtime(
-    app,
-    config,
-    auth,
-    authPool,
-    pool,
-    options.realtimeChat,
-  );
-  await registerAuth(app, config, authPool, auth);
-  await registerIntegrations(
-    app,
-    config,
-    auth,
-    authPool,
-    pool,
-    options.webhookPort ?? createWebhookPort(),
-  );
-  app.get("/api/v1/openapi", async () => app.swagger());
-  await app.register(cors, {
-    origin: async (origin: string | undefined) => {
-      if (!origin) return false;
-      if (
-        [
-          new URL(config.publicUrl).origin,
-          new URL(config.widgetUrl).origin,
-        ].includes(origin)
-      )
+  try {
+    const storage = options.storage ?? createStorage(config);
+    const blocked = async () => {
+      try {
+        return operationsBlocked(
+          await readOperationsState(config.operationsStatePath),
+        );
+      } catch {
         return true;
-      return Boolean(
-        (
-          await authPool.query(
-            "SELECT 1 FROM auth_site_lookup WHERE origin=$1 AND state='active'LIMIT 1",
-            [origin],
-          )
-        ).rows.length,
-      );
-    },
-    credentials: true,
-    allowedHeaders: [
-      "Content-Type",
-      "Authorization",
-      "Idempotency-Key",
-      "X-Setup-Token",
-    ],
-  });
-  app.addHook("onRequest", async (req) => {
-    if (
-      !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
-      req.url.startsWith("/api/v1/workspaces/") &&
-      !hasScopedAPIToken(req) &&
-      req.headers.origin !== new URL(config.publicUrl).origin
-    )
-      throw new DomainError(403, "INVALID_ORIGIN");
-  });
-  await registerAdministration(app, auth, authPool, pool);
-  await registerGovernance(app, config, auth, authPool, pool);
-  const attachments = await registerAttachments(
-    app,
-    config,
-    auth,
-    authPool,
-    pool,
-    options.storage ?? createStorage(config),
-    options.attachmentService,
-  );
-  await registerInboxTools(app, auth, authPool, pool, config.hashingKey);
-  await registerNotifications(
-    app,
-    config,
-    auth,
-    authPool,
-    pool,
-    createNotificationPort(config),
-  );
-  await registerConversations(
-    app,
-    config,
-    auth,
-    authPool,
-    pool,
-    Boolean(mailAdapter),
-  );
-  await registerVisitorIdentity(app, config, auth, authPool, pool, mailAdapter);
-  const ai = new AIService(pool, providers, config.mode);
-  await registerAI(app, auth, authPool, pool, ai, config.masterKey);
-  await registerKnowledge(app, auth, authPool, pool);
-  await registerReporting(app, config, auth, authPool, pool);
-  const jobs = new Pool({ connectionString: config.jobUrl, max: 2 });
-  let ticking = false;
-  const aiTimer = setInterval(async () => {
-    if (ticking) return;
-    ticking = true;
-    try {
+      }
+    };
+    runtime = await createPrivacyRuntime(config, pool, jobs, storage, blocked);
+    const auth = createAuth(authPool, config);
+    await registerRealtime(
+      app,
+      config,
+      auth,
+      authPool,
+      pool,
+      options.realtimeChat,
+    );
+    await registerAuth(app, config, authPool, auth);
+    await registerIntegrations(
+      app,
+      config,
+      auth,
+      authPool,
+      pool,
+      options.webhookPort ?? createWebhookPort(),
+    );
+    app.get("/api/v1/openapi", async () => app.swagger());
+    await app.register(cors, {
+      origin: async (origin: string | undefined) => {
+        if (!origin) return false;
+        if (
+          [
+            new URL(config.publicUrl).origin,
+            new URL(config.widgetUrl).origin,
+          ].includes(origin)
+        )
+          return true;
+        return Boolean(
+          (
+            await authPool.query(
+              "SELECT 1 FROM auth_site_lookup WHERE origin=$1 AND state='active'LIMIT 1",
+              [origin],
+            )
+          ).rows.length,
+        );
+      },
+      credentials: true,
+      allowedHeaders: [
+        "Content-Type",
+        "Authorization",
+        "Idempotency-Key",
+        "X-Setup-Token",
+      ],
+    });
+    app.addHook("onRequest", async (req) => {
       if (
-        operationsBlocked(await readOperationsState(config.operationsStatePath))
+        !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
+        req.url.startsWith("/api/v1/workspaces/") &&
+        !hasScopedAPIToken(req) &&
+        req.headers.origin !== new URL(config.publicUrl).origin
       )
-        return;
-      await ai.tick(jobs);
-    } catch {
-      app.log.error("AI scheduler failed");
-    } finally {
-      ticking = false;
-    }
-  }, 500);
-  let stoppingAI = false;
-  let watchdogPending: Promise<void> | undefined;
-  const watchdogTimer = setInterval(() => {
-    if (stoppingAI || watchdogPending) return;
-    watchdogPending = (async () => {
+        throw new DomainError(403, "INVALID_ORIGIN");
+    });
+    await registerPrivacy(
+      app,
+      config,
+      auth,
+      authPool,
+      runtime.privacy,
+      runtime.retention,
+      { available: () => runtime!.available() },
+    );
+    await registerAdministration(app, auth, authPool, pool);
+    await registerGovernance(app, config, auth, authPool, pool);
+    const attachments = await registerAttachments(
+      app,
+      config,
+      auth,
+      authPool,
+      pool,
+      storage,
+      options.attachmentService,
+      runtime.writerOptions,
+    );
+    await registerInboxTools(app, auth, authPool, pool, config.hashingKey);
+    await registerNotifications(
+      app,
+      config,
+      auth,
+      authPool,
+      pool,
+      createNotificationPort(config),
+    );
+    await registerConversations(
+      app,
+      config,
+      auth,
+      authPool,
+      pool,
+      Boolean(mailAdapter),
+    );
+    await registerVisitorIdentity(
+      app,
+      config,
+      auth,
+      authPool,
+      pool,
+      mailAdapter,
+    );
+    const ai = new AIService(pool, providers, config.mode);
+    await registerAI(app, auth, authPool, pool, ai, config.masterKey);
+    await registerKnowledge(app, auth, authPool, pool);
+    await registerReporting(app, config, auth, authPool, pool);
+    let ticking = false;
+    aiTimer = setInterval(async () => {
+      if (ticking) return;
+      ticking = true;
       try {
         if (
           operationsBlocked(
@@ -251,51 +273,100 @@ export async function buildApp(
           )
         )
           return;
-        await ai.watchdog(jobs);
+        await ai.tick(jobs);
       } catch {
-        app.log.error("AI watchdog failed");
+        app.log.error("AI scheduler failed");
+      } finally {
+        ticking = false;
       }
-    })().finally(() => {
-      watchdogPending = undefined;
-    });
-  }, 1000);
-  await registerFrontend(app, config, authPool);
-  app.get("/health/live", async () => ({ ok: true }));
-  const runtimeReady = async () =>
-    (await schemaReady(pool)) &&
-    Boolean(
-      (await authPool.query("SELECT owner_id FROM installation WHERE id=1"))
-        .rows[0]?.owner_id,
-    );
-  // Verify the API's actual runtime pools while maintenance keeps traffic closed.
-  app.get("/health/runtime", async (_req, reply) => {
-    try {
-      if (await runtimeReady()) return { ok: true };
-    } catch {}
-    return reply.code(503).send({ ok: false });
-  });
-  app.get("/health/ready", async (_req, reply) => {
-    try {
-      if (
-        operationsBlocked(
-          await readOperationsState(config.operationsStatePath),
-        ) ||
-        !(await runtimeReady())
-      )
-        return reply.code(503).send({ ok: false });
-    } catch {
+    }, 500);
+    let stoppingAI = false;
+    watchdogTimer = setInterval(() => {
+      if (stoppingAI || watchdogPending) return;
+      watchdogPending = (async () => {
+        try {
+          if (
+            operationsBlocked(
+              await readOperationsState(config.operationsStatePath),
+            )
+          )
+            return;
+          await ai.watchdog(jobs);
+        } catch {
+          app.log.error("AI watchdog failed");
+        }
+      })().finally(() => {
+        watchdogPending = undefined;
+      });
+    }, 1000);
+    await registerFrontend(app, config, authPool);
+    app.get("/health/live", async () => ({ ok: true }));
+    const runtimeReady = async () =>
+      (await schemaReady(pool)) &&
+      Boolean(
+        (await authPool.query("SELECT owner_id FROM installation WHERE id=1"))
+          .rows[0]?.owner_id,
+      );
+    // Verify the API's actual runtime pools while maintenance keeps traffic closed.
+    app.get("/health/runtime", async (_req, reply) => {
+      try {
+        if (await runtimeReady()) return { ok: true };
+      } catch {}
       return reply.code(503).send({ ok: false });
+    });
+    app.get("/health/ready", async (_req, reply) => {
+      try {
+        if (
+          operationsBlocked(
+            await readOperationsState(config.operationsStatePath),
+          ) ||
+          !(await runtimeReady()) ||
+          !(await runtime!.ready())
+        )
+          return reply.code(503).send({ ok: false });
+      } catch {
+        return reply.code(503).send({ ok: false });
+      }
+      return { ok: true };
+    });
+    app.addHook("onClose", async () => {
+      stoppingAI = true;
+      clearInterval(aiTimer);
+      clearInterval(watchdogTimer);
+      await watchdogPending;
+      const failures: unknown[] = [];
+      for (const step of [
+        () => ai.stop(),
+        () => attachments.stop(),
+        () => runtime!.stop(),
+      ]) {
+        try {
+          await step();
+        } catch (stopError) {
+          failures.push(stopError);
+        }
+      }
+      const settled = await Promise.allSettled([
+        pool.end(),
+        authPool.end(),
+        jobs.end(),
+      ]);
+      for (const result of settled) {
+        if (result.status === "rejected") failures.push(result.reason);
+      }
+      if (failures.length > 0) throw failures[0];
+    });
+    closeOwnsPools = true;
+    return app;
+  } catch (error) {
+    if (!closeOwnsPools) {
+      if (aiTimer) clearInterval(aiTimer);
+      if (watchdogTimer) clearInterval(watchdogTimer);
+      await watchdogPending;
+      await runtime?.stop().catch(() => undefined);
+      await app.close().catch(() => undefined);
+      await Promise.allSettled([pool.end(), authPool.end(), jobs.end()]);
     }
-    return { ok: true };
-  });
-  app.addHook("onClose", async () => {
-    stoppingAI = true;
-    clearInterval(aiTimer);
-    clearInterval(watchdogTimer);
-    await watchdogPending;
-    await ai.stop();
-    await attachments.stop();
-    await Promise.all([pool.end(), authPool.end(), jobs.end()]);
-  });
-  return app;
+    throw error;
+  }
 }

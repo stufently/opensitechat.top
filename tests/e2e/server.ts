@@ -16,18 +16,43 @@ import type { AIProvider } from "../../packages/domain/src/ports/ai-provider.js"
 import { WebhooksService } from "../../packages/domain/src/integrations/webhooks.js";
 import type { WebhookPort } from "../../packages/domain/src/ports/webhooks.js";
 import { startAttachmentWorker } from "../../apps/worker/src/handlers/attachments.js";
+import { startPrivacyWorker } from "../../apps/worker/src/handlers/privacy.js";
+import { createPrivacyRuntime } from "../../apps/api/src/privacy-runtime.js";
+import { enrollLocalTombstoneStore } from "../../packages/adapters/src/privacy/tombstones.js";
 import { createStorage } from "../../apps/api/src/storage.js";
 import { mkdtemp, chmod, rm } from "node:fs/promises";
 process.env.TMPDIR = "/var/tmp";
 const database = attachmentDatabase();
+const storagePath = await mkdtemp("/var/tmp/osc-browser-files-");
+const privacyJournalDirectory = await mkdtemp(
+  "/var/tmp/osc-test-privacy-journal-",
+);
+const privacyJournalMirror = await mkdtemp("/var/tmp/osc-test-privacy-mirror-");
+await chmod(storagePath, 0o700);
+await chmod(privacyJournalDirectory, 0o700);
+await chmod(privacyJournalMirror, 0o700);
+const privacyOriginId = randomUUID();
+const privacyCoverage = await enrollLocalTombstoneStore({
+  directory: privacyJournalDirectory,
+  backupDirectory: privacyJournalMirror,
+  originId: privacyOriginId,
+  retainedFrom: "2020-01-01T00:00:00.000Z",
+});
 const c = {
   ...database.config,
   publicUrl: "http://localhost:6432",
   widgetUrl: "http://localhost:6432",
   port: 6432,
-  storagePath: await mkdtemp("/var/tmp/osc-browser-files-"),
+  storagePath,
+  privacyJournal: {
+    directory: privacyJournalDirectory,
+    backupDirectory: privacyJournalMirror,
+    originId: privacyCoverage.origin_id,
+    ledgerId: privacyCoverage.ledger_id,
+    requiredFrom: privacyCoverage.retained_from,
+  },
+  runtimeOriginId: privacyCoverage.origin_id,
 };
-await chmod(c.storagePath, 0o700);
 await database.start();
 const owner = await memberFixture("owner", undefined, c),
   pool = new Pool({ connectionString: c.tenantUrl });
@@ -132,14 +157,62 @@ const app = await buildApp(
 await app.listen({ port: 6432, host: "127.0.0.1" });
 const attachmentTenant = new Pool({ connectionString: c.tenantUrl, max: 4 }),
   attachmentJobs = new Pool({ connectionString: c.jobUrl, max: 2 });
+const privacyRuntime = await createPrivacyRuntime(
+  c,
+  attachmentTenant,
+  attachmentJobs,
+  createStorage(c),
+  async () => false,
+);
+if (!privacyRuntime.writerOptions)
+  throw new Error("PRIVACY_WRITER_OPTIONS_REQUIRED");
 const attachmentWorker = startAttachmentWorker(
   attachmentTenant,
   attachmentJobs,
   createStorage(c),
+  privacyRuntime.writerOptions,
+);
+// Test-owned scheduling control. History-seeded range fixtures use retention_days=1
+// so production privacy_begin_range accepts 2019/2020 cutoffs. Automatic retention
+// must skip only those workspace IDs. privacy.tick still claims and purges through
+// the real PrivacyWorker, PrivacyService, and RetentionService.
+const controlledHistoryWorkspaces = new Set<string>();
+const dueRetentionWorkspacesSql =
+  "SELECT workspace_id AS id FROM due_retention_workspaces($1::int, $2::uuid[])";
+const privacyJobs = new Proxy(attachmentJobs, {
+  get(target, prop, receiver) {
+    if (prop === "query") {
+      return (text: unknown, values?: unknown[]) => {
+        if (text === dueRetentionWorkspacesSql && Array.isArray(values)) {
+          const args = [...values];
+          const excluded = Array.isArray(args[1]) ? args[1].map(String) : [];
+          for (const id of controlledHistoryWorkspaces) {
+            if (!excluded.includes(id)) excluded.push(id);
+          }
+          args[1] = excluded;
+          return attachmentJobs.query(text, args);
+        }
+        return attachmentJobs.query(
+          text as Parameters<Pool["query"]>[0],
+          values,
+        );
+      };
+    }
+    const value = Reflect.get(target, prop, receiver);
+    return typeof value === "function" ? value.bind(target) : value;
+  },
+}) as Pool;
+const privacyWorker = startPrivacyWorker(
+  privacyRuntime.privacy,
+  privacyRuntime.retention,
+  privacyJobs,
+  async () => false,
 );
 // The single-worker browser suite shares this disposable Owner. Retire only
 // their prior active assignments at the next scenario's explicit fixture read.
-const conversations = new ConversationsService(attachmentTenant);
+const conversations = new ConversationsService(attachmentTenant, {
+  hashingKey: c.hashingKey,
+});
 async function retirePreviousOwnerAssignments() {
   const previous = await withTenant(
     attachmentTenant,
@@ -161,6 +234,27 @@ async function retirePreviousOwnerAssignments() {
     )
       await conversations.status(owner.actor, id, "resolved", current.version);
   }
+}
+const privacyFixtureWorkspaces = new Set<string>();
+const fixtureUuid =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+function fail(
+  res: import("node:http").ServerResponse,
+  status: number,
+  message: string,
+) {
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json");
+  res.end(JSON.stringify({ error: message }));
+}
+async function readBody(req: import("node:http").IncomingMessage) {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(Buffer.from(chunk));
+  return JSON.parse(Buffer.concat(chunks).toString() || "{}") as {
+    workspace_id?: string;
+    conversation_id?: string;
+    step?: number;
+  };
 }
 const website = createServer((req, res) => {
   if (
@@ -309,10 +403,329 @@ const website = createServer((req, res) => {
     });
     return;
   }
+  if (req.method === "POST" && req.url === "/privacy-test/fixture") {
+    void (async () => {
+      const fresh = await memberFixture("owner", undefined, c);
+      const agent = await memberFixture("agent", fresh.actor.workspaceId, c);
+      const createdSite = await new WorkspacesService(
+        attachmentTenant,
+      ).createSite(fresh.actor, {
+        name: "Privacy erasure",
+        origin: "http://localhost:6433",
+      });
+      const visitors = new VisitorService(attachmentTenant, database.auth, c);
+      const session = await visitors.createSession(
+        createdSite.public_key,
+        "http://localhost:6433",
+      );
+      const actor = await visitors.authenticate(session.token);
+      const created = await conversations.createConversation(
+        actor,
+        {
+          first_message: {
+            client_message_id: randomUUID(),
+            body: "Privacy fixture visitor",
+            attachment_ids: [],
+          },
+        },
+        randomUUID(),
+      );
+      res.setHeader("Content-Type", "application/json");
+      res.end(
+        JSON.stringify({
+          email: fresh.email,
+          password: fresh.password,
+          workspace: fresh.actor.workspaceId,
+          site: createdSite.id,
+          site_key: createdSite.public_key,
+          visitor_id: actor.visitorId,
+          conversation_id: created.conversation.id,
+          agent: {
+            email: agent.email,
+            password: agent.password,
+            membership_id: agent.actor.membershipId,
+          },
+        }),
+      );
+      privacyFixtureWorkspaces.add(fresh.actor.workspaceId);
+    })().catch((error) => {
+      res.statusCode = 500;
+      res.end(
+        error instanceof Error ? error.message : "Privacy fixture failed",
+      );
+    });
+    return;
+  }
+  if (req.method === "POST" && req.url === "/privacy-test/revoke") {
+    void (async () => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      const body = JSON.parse(Buffer.concat(chunks).toString() || "{}") as {
+        membership_id?: string;
+      };
+      if (!body.membership_id || !/^[0-9a-f-]{36}$/i.test(body.membership_id))
+        throw new Error("Missing fixture membership");
+      const updated = await database.root.query(
+        "UPDATE memberships SET state='suspended', available=false WHERE id=$1 AND role='agent' RETURNING id",
+        [body.membership_id],
+      );
+      if (!updated.rows[0]) throw new Error("Agent membership was not revoked");
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ ok: true }));
+    })().catch((error) => {
+      res.statusCode = 500;
+      res.end(error instanceof Error ? error.message : "Privacy revoke failed");
+    });
+    return;
+  }
+  if (
+    req.method === "POST" &&
+    (req.url === "/privacy-test/history-seed" ||
+      req.url === "/privacy-test/history-range")
+  ) {
+    const seeding = req.url === "/privacy-test/history-seed";
+    void (async () => {
+      const body = await readBody(req);
+      const workspaceId = body.workspace_id ?? "";
+      const conversationId = body.conversation_id ?? "";
+      if (
+        !fixtureUuid.test(workspaceId) ||
+        !fixtureUuid.test(conversationId) ||
+        !privacyFixtureWorkspaces.has(workspaceId)
+      ) {
+        fail(res, 404, "Unknown privacy fixture");
+        return;
+      }
+      if (seeding) {
+        const client = await database.root.connect();
+        let admittedHistory = false;
+        try {
+          await client.query("BEGIN");
+          await client.query("SELECT set_config('app.workspace_id',$1,true)", [
+            workspaceId,
+          ]);
+          const found = await client.query(
+            `SELECT c.site_id, COALESCE(MAX(m.seq),0)::text AS last_seq, MIN(mem.id::text) AS membership_id
+             FROM conversations c
+             JOIN workspaces w ON w.id=c.workspace_id
+             JOIN sites s ON s.id=c.site_id AND s.workspace_id=w.id
+             JOIN memberships mem ON mem.workspace_id=w.id AND mem.role='owner' AND mem.state='active'
+             LEFT JOIN messages m ON m.conversation_id=c.id AND m.workspace_id=c.workspace_id
+             WHERE c.id=$1 AND c.workspace_id=$2
+             GROUP BY c.site_id`,
+            [conversationId, workspaceId],
+          );
+          const row = found.rows[0] as
+            | { site_id: string; last_seq: string; membership_id: string }
+            | undefined;
+          if (!row) throw new Error("missing");
+          if (row.last_seq !== "1") {
+            await client.query("ROLLBACK");
+            fail(res, 409, "History seed refused");
+            return;
+          }
+          await client.query(
+            "SELECT id FROM conversations WHERE id=$1 AND workspace_id=$2 FOR UPDATE",
+            [conversationId, workspaceId],
+          );
+          // Register before inserts so a tick during the seed cannot purge the
+          // 2019/2020 rows. Drop the id only when this request added it and rolls back.
+          if (!controlledHistoryWorkspaces.has(workspaceId)) {
+            controlledHistoryWorkspaces.add(workspaceId);
+            admittedHistory = true;
+          }
+          await client.query(
+            "UPDATE workspaces SET retention_days=1 WHERE id=$1",
+            [workspaceId],
+          );
+          const ids = [randomUUID(), randomUUID(), randomUUID()];
+          const inserted = await client.query(
+            `INSERT INTO messages(id,workspace_id,site_id,conversation_id,seq,public_seq,sender_kind,sender_id,visibility,body,client_message_id,created_at)
+             VALUES ($1,$2,$3,$4,2,2,'agent',$5,'public','Privacy first hole',$6,'2019-01-01T00:00:00.000Z'),
+                    ($7,$2,$3,$4,3,3,'agent',$5,'public','Privacy held erased text',$8,'2020-01-01T00:00:00.000Z'),
+                    ($9,$2,$3,$4,4,4,'agent',$5,'public','Privacy retained after hole',$10,clock_timestamp())
+             RETURNING *`,
+            [
+              ids[0],
+              workspaceId,
+              row.site_id,
+              conversationId,
+              row.membership_id,
+              randomUUID(),
+              ids[1],
+              randomUUID(),
+              ids[2],
+              randomUUID(),
+            ],
+          );
+          for (const message of inserted.rows) {
+            await client.query(
+              `INSERT INTO conversation_events(id,workspace_id,site_id,conversation_id,seq,public_seq,type,payload,created_at)
+               VALUES ($1,$2,$3,$4,$5,$6,'message.created',$7,$8)`,
+              [
+                randomUUID(),
+                workspaceId,
+                row.site_id,
+                conversationId,
+                message.seq,
+                message.public_seq,
+                JSON.stringify({ message: { ...message, attachments: [] } }),
+                message.created_at,
+              ],
+            );
+          }
+          await client.query(
+            "UPDATE conversations SET next_seq=5, last_public_seq=4 WHERE id=$1 AND workspace_id=$2",
+            [conversationId, workspaceId],
+          );
+          await client.query("COMMIT");
+          res.setHeader("Content-Type", "application/json");
+          res.end(
+            JSON.stringify({
+              workspace_id: workspaceId,
+              conversation_id: conversationId,
+              last_seq: "4",
+              messages: inserted.rows.map((message) => ({
+                seq: String(message.seq),
+                id: message.id,
+                body: message.body,
+              })),
+            }),
+          );
+        } catch (error) {
+          await client.query("ROLLBACK").catch(() => undefined);
+          if (admittedHistory) controlledHistoryWorkspaces.delete(workspaceId);
+          const code = (error as { code?: unknown })?.code;
+          const constraint = (error as { constraint?: unknown })?.constraint;
+          const message = error instanceof Error ? error.message : "";
+          console.error(
+            JSON.stringify({
+              privacy_fixture: "history-seed",
+              error: /^[A-Z0-9_]{1,80}$/.test(message) ? message : undefined,
+              code:
+                typeof code === "string" && /^[A-Z0-9]{5}$/.test(code)
+                  ? code
+                  : "FIXTURE_ERROR",
+              constraint:
+                typeof constraint === "string" &&
+                /^[a-zA-Z0-9_]{1,100}$/.test(constraint)
+                  ? constraint
+                  : undefined,
+            }),
+          );
+          if (!res.headersSent)
+            fail(
+              res,
+              error instanceof Error && error.message === "missing" ? 404 : 500,
+              error instanceof Error && error.message === "missing"
+                ? "Unknown privacy fixture"
+                : "History seed failed",
+            );
+        } finally {
+          client.release();
+        }
+        return;
+      }
+      const step = body.step;
+      const range =
+        step === 1
+          ? { cutoff: "2019-02-01T00:00:00.000Z", through: "2" }
+          : step === 2
+            ? { cutoff: "2020-02-01T00:00:00.000Z", through: "3" }
+            : undefined;
+      if (!range) {
+        fail(res, 400, "History range refused");
+        return;
+      }
+      const owned = await database.root.query(
+        "SELECT 1 FROM conversations c JOIN workspaces w ON w.id=c.workspace_id WHERE c.id=$1 AND c.workspace_id=$2",
+        [conversationId, workspaceId],
+      );
+      if (!owned.rows[0]) {
+        fail(res, 404, "Unknown privacy fixture");
+        return;
+      }
+      const job = await privacyRuntime.privacy.requestRange(
+        workspaceId,
+        conversationId,
+        range.cutoff,
+        range.through,
+        [],
+      );
+      let snapshot:
+        | {
+            state: string;
+            visibility_epoch: number;
+            history_floor: string;
+            public_retention_floor: string;
+            seqs: string[];
+          }
+        | undefined;
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        const current = await database.root.query(
+          `SELECT j.state, c.visibility_epoch, c.retention_floor, c.public_retention_floor,
+                  COALESCE((SELECT json_agg(m.seq ORDER BY m.seq) FROM messages m WHERE m.conversation_id=c.id AND m.workspace_id=c.workspace_id),'[]'::json) AS seqs
+           FROM conversations c
+           JOIN privacy_jobs j ON j.id=$3 AND j.workspace_id=c.workspace_id
+           WHERE c.id=$1 AND c.workspace_id=$2`,
+          [conversationId, workspaceId, job.id],
+        );
+        const row = current.rows[0] as
+          | {
+              state: string;
+              visibility_epoch: number | string;
+              retention_floor: number | string;
+              public_retention_floor: number | string;
+              seqs: unknown;
+            }
+          | undefined;
+        if (!row) break;
+        const seqs = Array.isArray(row.seqs)
+          ? row.seqs.map((seq) => String(seq))
+          : [];
+        snapshot = {
+          state: row.state,
+          visibility_epoch: Number(row.visibility_epoch),
+          history_floor: String(row.retention_floor),
+          public_retention_floor: String(row.public_retention_floor),
+          seqs,
+        };
+        if (row.state === "completed" && !seqs.includes(range.through)) break;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      if (
+        !snapshot ||
+        snapshot.state !== "completed" ||
+        snapshot.seqs.includes(range.through)
+      ) {
+        fail(res, 500, "Range barrier did not finish");
+        return;
+      }
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify(snapshot));
+    })().catch((error) => {
+      const code = (error as { code?: unknown })?.code;
+      const message = error instanceof Error ? error.message : "";
+      console.error(
+        JSON.stringify({
+          privacy_fixture: "history-range",
+          code:
+            typeof code === "string" && /^[A-Z0-9]{5}$/.test(code)
+              ? code
+              : "FIXTURE_ERROR",
+          error: /^[A-Z0-9_]{1,80}$/.test(message) ? message : undefined,
+        }),
+      );
+      if (!res.headersSent) fail(res, 500, "History fixture failed");
+    });
+    return;
+  }
+  const pageUrl = new URL(req.url ?? "/", "http://localhost:6433");
+  const querySite = pageUrl.searchParams.get("site");
   const requestedSite =
-    /^\/site\/([a-f0-9]{48})$/.exec(
-      new URL(req.url ?? "/", "http://localhost:6433").pathname,
-    )?.[1] ?? site.public_key;
+    (querySite && /^[a-f0-9]{48}$/.test(querySite) ? querySite : undefined) ??
+    /^\/site\/([a-f0-9]{48})$/.exec(pageUrl.pathname)?.[1] ??
+    site.public_key;
   if (
     req.method === "POST" &&
     ["/setup-test/reset", "/setup-test/expire", "/setup-test/restore"].includes(
@@ -402,11 +815,15 @@ website.listen(6433, "127.0.0.1");
 for (const signal of ["SIGTERM", "SIGINT"] as const)
   process.once(signal, async () => {
     website.close();
-    await app.close();
+    await privacyWorker.stop();
     await attachmentWorker.stop();
+    await privacyRuntime.stop();
+    await app.close();
     await attachmentTenant.end();
     await attachmentJobs.end();
     await database.stop();
     await rm(c.storagePath, { recursive: true, force: true });
+    await rm(privacyJournalDirectory, { recursive: true, force: true });
+    await rm(privacyJournalMirror, { recursive: true, force: true });
     process.exit(0);
   });

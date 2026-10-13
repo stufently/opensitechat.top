@@ -141,6 +141,26 @@ function validParentOrigin() {
 const parentMessage = (data: unknown) => {
   if (validParentOrigin()) parent.postMessage(data, parentOrigin);
 };
+function isAbortError(error: unknown) {
+  return (
+    (typeof DOMException !== "undefined" &&
+      error instanceof DOMException &&
+      error.name === "AbortError") ||
+    (error instanceof Error && error.name === "AbortError")
+  );
+}
+function isCancelled(error: unknown) {
+  return (
+    isAbortError(error) ||
+    (error instanceof Error && error.message === "SESSION_CHANGED")
+  );
+}
+function isDecimal(value: unknown): value is string {
+  return typeof value === "string" && /^\d+$/.test(value);
+}
+function isEpoch(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
 function Widget() {
   const [engagement, setEngagement] = useState<{
     starters: { label: string; text: string }[];
@@ -196,22 +216,42 @@ function Widget() {
     [contactBusy, setContactBusy] = useState(false),
     [contactResult, setContactResult] = useState<"success" | "error">();
   const [operatorsAvailable, setOperatorsAvailable] = useState(false);
+  const [resetPending, setResetPending] = useState(false);
   const conversation = useRef<any>(undefined),
     cursor = useRef("0"),
+    historyGen = useRef(0),
+    epochSeen = useRef<number | null>(null),
+    floorSeen = useRef<string | null>(null),
+    truncateHold = useRef<{ id: string; floor: string } | null>(null),
     activeToken = useRef<string | undefined>(undefined),
     busy = useRef<
-      { sessionToken: string; target: string; again: boolean } | undefined
+      | {
+          sessionToken: string;
+          target: string;
+          again: boolean;
+          generation: number;
+        }
+      | undefined
     >(undefined),
     deliveryBusy = useRef<string | undefined>(undefined),
+    resetGate = useRef<
+      { generation: number; token: string | undefined } | undefined
+    >(undefined),
     ws = useRef<WebSocket | undefined>(undefined),
     bottom = useRef<HTMLDivElement>(null);
   const t = texts[language];
   const clearIdentity = useCallback(() => {
+    historyGen.current += 1;
+    epochSeen.current = null;
+    floorSeen.current = null;
+    truncateHold.current = null;
     activeToken.current = undefined;
     setToken(undefined);
     setValidated(false);
     setConnected(false);
     busy.current = undefined;
+    resetGate.current = undefined;
+    setResetPending(false);
     conversation.current = undefined;
     setHandlingMode(undefined);
     setRatingState(undefined);
@@ -265,7 +305,7 @@ function Widget() {
       if (!response.ok) {
         if (response.status === 401) {
           clearIdentity();
-          parentMessage({ type: "osc:renew" });
+          parentMessage({ type: "osc:renew", token: requestToken });
         }
         throw new Error(data?.error?.code ?? "UNAVAILABLE");
       }
@@ -283,12 +323,14 @@ function Widget() {
         running.again = true;
         return false;
       }
-      const owner = { sessionToken, target, again: false };
+      const generation = historyGen.current;
+      const owner = { sessionToken, target, again: false, generation };
       busy.current = owner;
       const ownsConversation = () =>
         busy.current === owner &&
         activeToken.current === sessionToken &&
-        conversation.current?.id === target;
+        conversation.current?.id === target &&
+        historyGen.current === generation;
       try {
         let more = true,
           rounds = 0;
@@ -297,6 +339,7 @@ function Widget() {
             `/conversations/${target}/events?cursor=${cursor.current}`,
           );
           if (!ownsConversation()) return false;
+          if (historyGen.current !== generation) return false;
           cursor.current = history.next_cursor;
           more = history.has_more;
           for (const event of history.items) {
@@ -318,11 +361,16 @@ function Widget() {
           setMessages((old) => {
             const byId = new Map(old.map((m) => [m.id, m]));
             for (const e of history.items)
-              if (e.type === "message.created" && e.payload.message)
+              if (
+                e.type === "message.created" &&
+                e.payload.message &&
+                e.payload.message.visibility !== "private"
+              )
                 byId.set(e.payload.message.id, e.payload.message);
             return [...byId.values()].slice(-200);
           });
         }
+        if (historyGen.current !== generation) return false;
         if (more) owner.again = true;
         try {
           const rating = await request(`/conversations/${target}/csat`);
@@ -335,11 +383,14 @@ function Widget() {
               resolution_no: rating.resolution_no,
             };
           }
-        } catch {
+          if (!ownsConversation()) return false;
+        } catch (error) {
+          if (isCancelled(error)) return false;
           if (ownsConversation()) setRatingState(undefined);
         }
         return ownsConversation() && !more;
-      } catch {
+      } catch (error) {
+        if (isCancelled(error)) return false;
         if (ownsConversation()) setConnected(false);
         return false;
       } finally {
@@ -355,6 +406,7 @@ function Widget() {
   const deliver = useCallback(
     async (command: Command) => {
       const sessionToken = activeToken.current;
+      const generation = historyGen.current;
       if (!sessionToken || deliveryBusy.current === sessionToken) return;
       deliveryBusy.current = sessionToken;
       setSending(true);
@@ -409,6 +461,11 @@ function Widget() {
           }
         } else data = await create(command);
         if (
+          historyGen.current !== generation ||
+          activeToken.current !== sessionToken
+        )
+          return;
+        if (
           !conversation.current ||
           conversation.current.id !== data.conversation.id
         ) {
@@ -445,7 +502,8 @@ function Widget() {
           session_token: sessionToken,
         });
         await catchUp();
-      } catch {
+      } catch (error) {
+        if (isCancelled(error) || historyGen.current !== generation) return;
         if (activeToken.current === sessionToken) setFailed(true);
       } finally {
         if (activeToken.current === sessionToken) setSending(false);
@@ -486,13 +544,25 @@ function Widget() {
           email: { path: "/email/request", method: "POST" },
         };
         const route = routes[p.method];
-        if (route)
+        if (route) {
+          const replacesSession =
+            p.method === "identify" || p.method === "reset";
+          const resetOwner = replacesSession
+            ? {
+                generation: historyGen.current,
+                token: activeToken.current,
+              }
+            : undefined;
+          if (resetOwner) {
+            resetGate.current = resetOwner;
+            setResetPending(true);
+          }
           void request(route.path, {
             method: route.method,
             body: JSON.stringify(p.data),
           })
             .then((result) => {
-              if (p.method === "identify" || p.method === "reset") {
+              if (replacesSession) {
                 clearIdentity();
                 setSeparate(result.history_policy === "separate");
                 activeToken.current = result.token;
@@ -512,7 +582,19 @@ function Widget() {
                 id: p.id,
                 error: error.message,
               }),
-            );
+            )
+            .finally(() => {
+              if (
+                resetOwner &&
+                resetGate.current === resetOwner &&
+                historyGen.current === resetOwner.generation &&
+                activeToken.current === resetOwner.token
+              ) {
+                resetGate.current = undefined;
+                setResetPending(false);
+              }
+            });
+        }
       }
       if (
         continuation &&
@@ -592,16 +674,34 @@ function Widget() {
         setEmailAvailable(config.capabilities?.email_continuation === true);
         setLanguage(config.site.default_locale === "ru" ? "ru" : "en");
         if (!initialized) {
+          const generation = historyGen.current;
           const active = await request("/conversations/recent");
           if (!alive || activeToken.current !== token) return;
+          const held = truncateHold.current;
+          const heldHere = Boolean(
+            held && active.conversation && held.id === active.conversation.id,
+          );
+          if (generation !== historyGen.current && !heldHere) return;
           if (active.conversation) {
             conversation.current = active.conversation;
             setHandlingMode(active.conversation.handling_mode);
-            cursor.current =
-              BigInt(active.conversation.last_public_seq) > 200n
-                ? String(BigInt(active.conversation.last_public_seq) - 200n)
-                : "0";
-            if (!(await catchUp())) throw new Error("RESTORATION_INCOMPLETE");
+            if (heldHere && held) {
+              cursor.current = held.floor;
+              setMessages([]);
+              setOlderMessages([]);
+              setHistoryDone(false);
+              setHistoryError(false);
+            } else {
+              cursor.current =
+                BigInt(active.conversation.last_public_seq) > 200n
+                  ? String(BigInt(active.conversation.last_public_seq) - 200n)
+                  : "0";
+            }
+            const restoreGen = historyGen.current;
+            if (!(await catchUp())) {
+              if (historyGen.current !== restoreGen) return;
+              throw new Error("RESTORATION_INCOMPLETE");
+            }
           }
           initialized = true;
         }
@@ -613,7 +713,9 @@ function Widget() {
         });
         if (!alive || activeToken.current !== token) return;
         const socket = new WebSocket(config.websocket_url);
+        const replaced = ws.current;
         ws.current = socket;
+        if (replaced && replaced !== socket) replaced.close();
         socket.onopen = () =>
           socket.send(
             JSON.stringify({
@@ -642,13 +744,64 @@ function Widget() {
             );
           }
           if (currentConversation && p.type === "cursor") void catchUp();
+          if (p.type === "history.truncated") {
+            if (
+              typeof p.conversation_id !== "string" ||
+              p.conversation_id.length === 0
+            )
+              return;
+            if (
+              conversation.current?.id &&
+              p.conversation_id !== conversation.current.id
+            )
+              return;
+            if (!isDecimal(p.retention_floor) || !isEpoch(p.visibility_epoch))
+              return;
+            const epoch = p.visibility_epoch;
+            const floor = p.retention_floor;
+            const prev = epochSeen.current;
+            if (prev !== null && epoch < prev) return;
+            const sameFloor =
+              floorSeen.current !== null &&
+              BigInt(floorSeen.current) === BigInt(floor);
+            if (prev !== null && prev === epoch && sameFloor) return;
+            const initial = prev === null;
+            epochSeen.current = epoch;
+            floorSeen.current = floor;
+            if (initial && epoch === 0) {
+              truncateHold.current = null;
+              return;
+            }
+            historyGen.current += 1;
+            truncateHold.current = { id: p.conversation_id, floor };
+            if (conversation.current?.id !== p.conversation_id) return;
+            cursor.current = floor;
+            setMessages([]);
+            setOlderMessages([]);
+            setHistoryDone(false);
+            setHistoryError(false);
+            busy.current = undefined;
+            setHistoryBusy(false);
+            void catchUp();
+          }
         };
-        socket.onclose = () => {
-          if (!alive) return;
+        socket.onclose = (event) => {
+          if (!alive || socket !== ws.current || activeToken.current !== token)
+            return;
+          if (event.code === 1008) {
+            alive = false;
+            clearTimeout(reconnect);
+            setConnected(false);
+            clearIdentity();
+            parentMessage({ type: "osc:renew", token });
+            return;
+          }
           setConnected(false);
-          if (alive) reconnect = setTimeout(() => void connect(), 2500);
+          clearTimeout(reconnect);
+          reconnect = setTimeout(() => void connect(), 2500);
         };
-      } catch {
+      } catch (error) {
+        if (isCancelled(error)) return;
         if (!alive || activeToken.current !== token) return;
         setConnected(false);
         if (alive) reconnect = setTimeout(() => void connect(), 2500);
@@ -660,7 +813,7 @@ function Widget() {
       clearTimeout(reconnect);
       ws.current?.close();
     };
-  }, [token, request, catchUp]);
+  }, [token, request, catchUp, clearIdentity]);
   useEffect(() => {
     if (!token || !validated || !opened) return;
     let alive = true,
@@ -851,8 +1004,11 @@ function Widget() {
     if (!conversation.current || !historyMessages.length || historyBusy) return;
     const owner = activeToken.current,
       target = conversation.current.id;
+    const generation = historyGen.current;
     const ownsConversation = () =>
-      owner === activeToken.current && conversation.current?.id === target;
+      owner === activeToken.current &&
+      conversation.current?.id === target &&
+      historyGen.current === generation;
     setHistoryBusy(true);
     setHistoryError(false);
     try {
@@ -860,12 +1016,15 @@ function Widget() {
         `/conversations/${target}/messages?before_message_id=${historyMessages[0].id}&limit=50`,
       );
       if (!ownsConversation()) return;
-      setOlderMessages((old) => [...page.items, ...old]);
+      const visible = page.items.filter(
+        (item: { visibility?: string }) => item.visibility !== "private",
+      );
+      setOlderMessages((old) => [...visible, ...old]);
       setHistoryDone(page.next_before_message_id === null);
-    } catch {
-      if (ownsConversation()) setHistoryError(true);
+    } catch (error) {
+      if (!isCancelled(error) && ownsConversation()) setHistoryError(true);
     } finally {
-      if (ownsConversation()) setHistoryBusy(false);
+      if (historyGen.current === generation) setHistoryBusy(false);
     }
   }
   function toggle(open: boolean) {
@@ -875,7 +1034,14 @@ function Widget() {
     parentMessage({ type: "osc:open", open });
   }
   function sendStarter(text: string) {
-    if (!token || !validated || pending || sending || historyMessages.length)
+    if (
+      resetGate.current ||
+      !token ||
+      !validated ||
+      pending ||
+      sending ||
+      historyMessages.length
+    )
       return;
     const command = {
       client_message_id: crypto.randomUUID(),
@@ -1112,7 +1278,7 @@ function Widget() {
               <p>{starter.text}</p>
               <button
                 type="button"
-                disabled={!validated || sending}
+                disabled={!validated || sending || resetPending}
                 onClick={() => sendStarter(starter.text)}
               >
                 {starter.label}
@@ -1181,7 +1347,7 @@ function Widget() {
             className="contact-form"
             onSubmit={async (e) => {
               e.preventDefault();
-              if (contactBusy) return;
+              if (resetGate.current || contactBusy) return;
               setContactBusy(true);
               setContactResult(undefined);
               try {
@@ -1213,7 +1379,7 @@ function Widget() {
                 value={contactName}
                 maxLength={120}
                 onInput={(e) => setContactName(e.currentTarget.value)}
-                disabled={contactBusy}
+                disabled={contactBusy || resetPending}
               />
             </label>
             <label>
@@ -1224,10 +1390,13 @@ function Widget() {
                 required
                 maxLength={254}
                 onInput={(e) => setContactEmail(e.currentTarget.value)}
-                disabled={contactBusy}
+                disabled={contactBusy || resetPending}
               />
             </label>
-            <button type="submit" disabled={contactBusy || !validated}>
+            <button
+              type="submit"
+              disabled={contactBusy || resetPending || !validated}
+            >
               {t.emailLink}
             </button>
             {contactResult && (
@@ -1304,7 +1473,7 @@ function Widget() {
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!validated) return;
+          if (resetGate.current || !validated) return;
           if (pending) {
             void deliver(pending);
             return;
@@ -1335,12 +1504,13 @@ function Widget() {
           rows={2}
           value={body}
           maxLength={16000}
-          disabled={Boolean(pending)}
+          disabled={Boolean(pending) || resetPending}
           onInput={(e) => setBody(e.currentTarget.value)}
         />
         <button
           type="submit"
           disabled={
+            resetPending ||
             sending ||
             uploadingImage ||
             (!pending && images.some((x) => x.state !== "ready")) ||
@@ -1361,7 +1531,7 @@ function Widget() {
           onChange={setImages}
           request={request}
           conversationId={conversation.current?.id}
-          disabled={Boolean(pending) || sending || !validated}
+          disabled={Boolean(pending) || sending || resetPending || !validated}
           onBusyChange={setUploadingImage}
           t={t}
         />
@@ -1370,8 +1540,9 @@ function Widget() {
         {emailAvailable && (
           <button
             type="button"
-            disabled={!validated || sending || contactBusy}
+            disabled={!validated || sending || contactBusy || resetPending}
             onClick={async () => {
+              if (resetGate.current) return;
               if (contactOpen) {
                 setContactOpen(false);
                 return;
@@ -1396,8 +1567,16 @@ function Widget() {
         {!continuation && (
           <button
             type="button"
-            onClick={() => parentMessage({ type: "osc:request-reset" })}
-            disabled={sending || !token}
+            onClick={(event) => {
+              event.currentTarget.disabled = true;
+              resetGate.current = {
+                generation: historyGen.current,
+                token: activeToken.current,
+              };
+              setResetPending(true);
+              parentMessage({ type: "osc:request-reset" });
+            }}
+            disabled={sending || !token || resetPending}
           >
             {t.reset}
           </button>
