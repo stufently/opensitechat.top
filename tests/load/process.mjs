@@ -1,12 +1,12 @@
 import { appendFileSync } from "node:fs";
 import { Pool } from "pg";
 import { config } from "./config.mjs";
-import { buildApp } from "../../apps/api/src/app.ts";
 import { OutboxDispatcher } from "../../packages/adapters/src/queue/outbox.ts";
 const c = config(),
   role = process.argv[2],
   replica = process.argv[3];
 if (role === "api") {
+  const { buildApp } = await import("../../apps/api/src/app.ts");
   const fake = {
     async generate(input, { signal }) {
       appendFileSync(

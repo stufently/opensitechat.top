@@ -373,5 +373,54 @@
     },
     "diagnostic": "sql-planning-diagnostic.json",
     "load_acceptance": "pending"
+  },
+  "prepared_parent_queries": {
+    "focused": {
+      "argv": [
+        "bash",
+        "scripts/private-runtime.sh",
+        "node_modules/.bin/vitest",
+        "run",
+        "tests/integration/prepared-live-authority.test.ts",
+        "tests/integration/tenant-access.test.ts",
+        "tests/integration/visitor-identity.test.ts",
+        "tests/integration/visitor-blocked.test.ts",
+        "tests/integration/realtime-idle-poll.test.ts",
+        "tests/integration/privacy-realtime.test.ts",
+        "tests/integration/domain-proof.test.ts",
+        "tests/integration/abuse-admission.test.ts",
+        "tests/integration/realtime-admission-races.test.ts"
+      ],
+      "exit_code": 0,
+      "seconds": 57.15,
+      "summary": [
+        "Test Files  9 passed (9)",
+        "Tests  49 passed (49)",
+        "Duration  56.73s (tests 80%, import 18%, transform 2%)"
+      ]
+    },
+    "rollback": {
+      "argv": [
+        "bash",
+        "scripts/private-runtime.sh",
+        "node_modules/.bin/vitest",
+        "run",
+        "tests/integration/prepared-live-authority.test.ts"
+      ],
+      "exit_code": 0,
+      "seconds": 4.19,
+      "summary": [
+        "Test Files  1 passed (1)",
+        "Tests  1 passed (1)",
+        "Duration  3.75s (tests 57%, import 33%, transform 10%)"
+      ]
+    },
+    "agy": {
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 21.13,
+      "bytes": 2947
+    },
+    "load_acceptance": "pending"
   }
 }

@@ -354,10 +354,11 @@ export async function assertVisitor(
     );
   }
   const row = (
-    await tx.query(
-      `SELECT v.* FROM visitors v JOIN sites s ON s.id=v.site_id AND s.workspace_id=v.workspace_id JOIN workspaces w ON w.id=v.workspace_id WHERE v.id=$1 AND v.site_id=$2 AND v.deleted_at IS NULL AND s.state='active' AND w.lifecycle='active' ${lock ? "FOR UPDATE OF v" : ""}`,
-      [actor.visitorId, actor.siteId],
-    )
+    await tx.query({
+      name: lock ? "osc.visitor.current.locked.v1" : "osc.visitor.current.v1",
+      text: `SELECT v.* FROM visitors v JOIN sites s ON s.id=v.site_id AND s.workspace_id=v.workspace_id JOIN workspaces w ON w.id=v.workspace_id WHERE v.id=$1 AND v.site_id=$2 AND v.deleted_at IS NULL AND s.state='active' AND w.lifecycle='active' ${lock ? "FOR UPDATE OF v" : ""}`,
+      values: [actor.visitorId, actor.siteId],
+    })
   ).rows[0];
   if (!row || row.identity_version !== actor.identityVersion)
     throw new DomainError(404, "NOT_FOUND");

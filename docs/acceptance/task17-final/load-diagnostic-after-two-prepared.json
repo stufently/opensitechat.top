@@ -1,0 +1,36 @@
+{
+  "source_commit": "2d04d5a642f455871d0487411bd106940097de00",
+  "measurement_seconds": 180,
+  "scope": "failed three delay criteria; completeness/recovery pass; not acceptance",
+  "pass": false,
+  "failures": [
+    "ack_p95_threshold",
+    "staff_delivery_p95_threshold",
+    "queue_start_threshold"
+  ],
+  "ackP95": 561,
+  "deliveryP95": 922,
+  "staffDeliveryP95": 2420,
+  "jobStartMax": 6107,
+  "scheduled": 3600,
+  "acknowledged": 3600,
+  "delivered": 3600,
+  "queue_jobs_started": 3600,
+  "sockets": {
+    "visitor": 500,
+    "staff": 25,
+    "outsideFaultVisitor": 1000,
+    "outsideFaultStaff": 50,
+    "recovery_ms": 11719,
+    "recovery_failed": false,
+    "final": {
+      "visitor": 1000,
+      "staff": 50
+    }
+  },
+  "disruptions": {
+    "api": true,
+    "worker": true,
+    "listen": true
+  }
+}

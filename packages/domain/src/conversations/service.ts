@@ -151,10 +151,11 @@ export class ConversationsService {
     )
       throw new DomainError(404, "NOT_FOUND");
     const visitor = (
-      await tx.query(
-        "SELECT v.deleted_at,s.state FROM visitors v JOIN sites s ON s.id=v.site_id WHERE v.id=$1",
-        [row.visitor_id],
-      )
+      await tx.query({
+        name: "osc.conversation.visitor-site.v1",
+        text: "SELECT v.deleted_at,s.state FROM visitors v JOIN sites s ON s.id=v.site_id WHERE v.id=$1",
+        values: [row.visitor_id],
+      })
     ).rows[0];
     if (!visitor || visitor.deleted_at || visitor.state !== "active")
       throw new DomainError(404, "NOT_FOUND");

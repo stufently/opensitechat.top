@@ -76,6 +76,16 @@ test("reused generic session and typing plans preserve live tenant, audience and
     await expect(chat.getTyping(b.actor, a.conversation)).rejects.toMatchObject(
       { status: 404 },
     );
+    await expect(
+      chat.updateTyping(
+        { ...a.actor, identityVersion: a.actor.identityVersion + 1 },
+        a.conversation,
+        { active: true },
+      ),
+    ).rejects.toMatchObject({ status: 404 });
+    // Both locked and unlocked prepared paths survive rollback on this same
+    // max:1 backend, and valid calls must still use current values/authority.
+    await chat.updateTyping(a.actor, a.conversation, { active: true });
     await chat.updateTyping(a.owner, a.conversation, {
       active: true,
       visibility: "public",
