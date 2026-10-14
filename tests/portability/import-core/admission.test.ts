@@ -8,7 +8,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { SelfhostProtocolQuota } from "../../../packages/adapters/src/portability/selfhost-protocol-quota.js";
-import { DomainError } from "../../../packages/contracts/src/common.js";
 import { withTenant } from "../../../packages/db/src/tenant-transaction.js";
 import {
   claimJob,
@@ -397,25 +396,30 @@ test("a target workspace that already has a site is denied", async () => {
   });
 });
 
-test("saas mode rolls the prepared import back when selfhost quota refuses it", async () => {
+test("saas mode admits a prepared import inside free caps before activation", async () => {
   await withImportValidation(async (db, services) => {
     await applyImportAdmission(db);
     const actor = await loadActor(db);
     const upload = await uploadFixtureArchive(db, actor, services, true);
     const { jobId, measured } = await validatedJob(db, actor, upload);
     expect(measured.result.valid).toBe(true);
+    const usersBefore = await db.root.query<{ n: number }>(
+      'SELECT count(*)::int AS n FROM public."user"',
+    );
     await db.root.query(
       "UPDATE public.workspaces SET mode = 'saas' WHERE id = $1::uuid",
       [actor.workspaceId],
     );
     const idempotency = randomUUID();
-    let caught: unknown;
-    try {
-      await withTenant(db.pool, actor.workspaceId, async (tx) => {
+    const dimensions = importDimensions(measured.result);
+    const admitted = await withTenant(
+      db.pool,
+      actor.workspaceId,
+      async (tx) => {
         const created = await tx.query<{ id: string }>(
           `SELECT public.portability_prepare_import(
-             $1::uuid, $2::uuid, $3::uuid, $4::text, $5::text
-           ) AS id`,
+           $1::uuid, $2::uuid, $3::uuid, $4::text, $5::text
+         ) AS id`,
           [
             jobId,
             idempotency,
@@ -427,18 +431,51 @@ test("saas mode rolls the prepared import back when selfhost quota refuses it", 
         const importId = created.rows[0]?.id;
         if (typeof importId !== "string")
           throw new Error("prepare import returned no job");
-        await quota.reserve(tx, {
+        const reserved = await quota.reserve(tx, {
           jobId: importId,
           archiveHash: upload.ref.sha256,
-          ...importDimensions(measured.result),
+          ...dimensions,
         });
-      });
-    } catch (error) {
-      caught = error;
-    }
-    expect(caught).toBeInstanceOf(DomainError);
-    expect((caught as DomainError).status).toBe(503);
-    expect((caught as DomainError).code).toBe("PORTABILITY_UNAVAILABLE");
-    expect(await countJobs(db, actor.workspaceId, "import")).toBe(0);
+        await quota.bindArchive(tx, {
+          reservationId: reserved.id,
+          jobId: importId,
+          archiveHash: upload.ref.sha256,
+        });
+        return { importId, reservationId: reserved.id };
+      },
+    );
+    expect(await countJobs(db, actor.workspaceId, "import")).toBe(1);
+    const row = await db.root.query<{
+      protocol_quota: {
+        state?: string;
+        dimensions?: Record<string, unknown>;
+        boundArchiveHash?: string;
+      } | null;
+    }>(
+      `SELECT protocol_quota
+         FROM public.portability_jobs WHERE id = $1::uuid`,
+      [admitted.importId],
+    );
+    expect(row.rows[0]?.protocol_quota).toMatchObject({
+      state: "reserved",
+      reservationId: admitted.reservationId,
+      boundArchiveHash: upload.ref.sha256,
+      dimensions,
+    });
+    const owner = await db.root.query<{ role: string; state: string }>(
+      `SELECT role, state FROM public.memberships
+        WHERE id = $1::uuid AND workspace_id = $2::uuid AND user_id = $3`,
+      [actor.membershipId, actor.workspaceId, actor.userId],
+    );
+    expect(owner.rows[0]).toEqual({ role: "owner", state: "active" });
+    const usersAfter = await db.root.query<{ n: number }>(
+      'SELECT count(*)::int AS n FROM public."user"',
+    );
+    expect(usersAfter.rows[0]?.n).toBe(usersBefore.rows[0]?.n);
+    const sites = await db.root.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM public.sites WHERE workspace_id = $1::uuid",
+      [actor.workspaceId],
+    );
+    expect(sites.rows[0]?.n).toBe(0);
   });
 });

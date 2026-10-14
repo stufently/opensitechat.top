@@ -94,6 +94,113 @@ test("canonical create replay and open replies succeed at 500; a rejected new co
   expect(after).toEqual(before);
 }, 120_000);
 
+test("a counted resolved conversation reopens at 500 without consuming another dialog", async () => {
+  const f = await fixture();
+  await f.chat.status(
+    f.owner,
+    f.created.conversation.id,
+    "resolved",
+    f.created.conversation.version,
+  );
+  await withTenant(db.pool, f.owner.workspaceId, (tx) =>
+    tx.query(
+      "INSERT INTO conversations(workspace_id,site_id,visitor_id,status) SELECT $1,$2,$3,'resolved' FROM generate_series(1,499)",
+      [f.owner.workspaceId, f.site.id, f.visitor.visitorId],
+    ),
+  );
+  await expect(
+    f.chat.sendMessage(f.visitor, f.created.conversation.id, {
+      client_message_id: randomUUID(),
+      body: "Resume counted conversation",
+      attachment_ids: [],
+    }),
+  ).resolves.toHaveProperty("message.id");
+  expect(
+    (
+      await db.root.query(
+        "SELECT count FROM quota_dialog_months WHERE workspace_id=$1",
+        [f.owner.workspaceId],
+      )
+    ).rows[0].count,
+  ).toBe("500");
+});
+
+test("public replies stop after seven days at the cap while notes and canonical replay stay available", async () => {
+  const f = await fixture();
+  await withTenant(db.pool, f.owner.workspaceId, (tx) =>
+    tx.query(
+      "INSERT INTO conversations(workspace_id,site_id,visitor_id,status) SELECT $1,$2,$3,'resolved' FROM generate_series(1,499)",
+      [f.owner.workspaceId, f.site.id, f.visitor.visitorId],
+    ),
+  );
+  await db.root.query(
+    "UPDATE quota_dialog_months SET exhausted_at=now()-interval '8 days' WHERE workspace_id=$1",
+    [f.owner.workspaceId],
+  );
+  await expect(
+    f.chat.sendMessage(f.visitor, f.created.conversation.id, {
+      client_message_id: randomUUID(),
+      body: "Too late",
+      attachment_ids: [],
+    }),
+  ).rejects.toMatchObject({ status: 429, code: "QUOTA_EXCEEDED" });
+  await expect(
+    f.chat.createConversation(f.visitor, f.input, f.key),
+  ).resolves.toMatchObject({ message: { id: f.created.message.id } });
+  await expect(
+    f.chat.sendMessage(f.owner, f.created.conversation.id, {
+      client_message_id: randomUUID(),
+      body: "Private operational note",
+      visibility: "private",
+      expected_version: f.created.conversation.version,
+      attachment_ids: [],
+    }),
+  ).resolves.toHaveProperty("message.id");
+});
+
+test("a previous UTC month's expired grace cannot block replies or a new month's first dialog", async () => {
+  const f = await fixture();
+  await db.root.query(
+    "UPDATE conversations SET created_at=now()-interval '1 month' WHERE id=$1",
+    [f.created.conversation.id],
+  );
+  await db.root.query(
+    "UPDATE quota_dialog_months SET month=to_char(now()-interval '1 month','YYYY-MM'),count=500,exhausted_at=now()-interval '8 days' WHERE workspace_id=$1",
+    [f.owner.workspaceId],
+  );
+  await expect(
+    f.chat.sendMessage(f.visitor, f.created.conversation.id, {
+      client_message_id: randomUUID(),
+      body: "New month reply",
+      attachment_ids: [],
+    }),
+  ).resolves.toHaveProperty("message.id");
+  const other = await f.identity.authenticate(
+    (await f.identity.createSession(f.site.public_key, "http://localhost:5173"))
+      .token,
+  );
+  await expect(
+    f.chat.createConversation(
+      other,
+      {
+        first_message: {
+          client_message_id: randomUUID(),
+          body: "First current month dialog",
+          attachment_ids: [],
+        },
+      },
+      randomUUID(),
+    ),
+  ).resolves.toHaveProperty("conversation.id");
+  const current = (
+    await db.root.query(
+      "SELECT count FROM quota_dialog_months WHERE workspace_id=$1 AND month=quota_utc_month(now())",
+      [f.owner.workspaceId],
+    )
+  ).rows[0];
+  expect(current.count).toBe("1");
+});
+
 test("visitor grace reopens the same dialog without a debit, and late creation links the previous dialog", async () => {
   const f = await fixture();
   await f.chat.status(

@@ -6,6 +6,7 @@ import type { AIRequestOptions } from "../../../packages/domain/src/ports/ai-pro
 import { SiteActivation } from "./activation.js";
 import { KnowledgeGapTopics } from "./knowledge-gaps.js";
 import { AnonymousReconciliation } from "./anonymous-ai.js";
+import { ArchivedKnowledge } from "./knowledge-archive.js";
 export function KnowledgePage({
   workspace: w,
 }: {
@@ -108,6 +109,7 @@ export function KnowledgePage({
               : {}),
           }),
     onSuccess: (_data, variables) => {
+      void client.invalidateQueries({ queryKey: ["knowledge-archived", w.id] });
       setEditing(undefined);
       if (
         variables.command === "delete" &&
@@ -171,6 +173,13 @@ export function KnowledgePage({
         <p>{t("firstSite")}</p>
       ) : (
         <>
+          {w.role !== "agent" && (
+            <ArchivedKnowledge
+              key={prefix}
+              prefix={prefix}
+              workspaceId={w.id}
+            />
+          )}
           <section className="site-card">
             <h2>{t("aiCopilot")}</h2>
             <p>{t("copilotHint")}</p>

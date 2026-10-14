@@ -41,12 +41,19 @@ test("invitation expires and cannot be accepted twice or by a different email", 
     email: target.email,
     role: "agent",
   });
+  await expect(
+    service.acceptInvite(owner.actor.userId, owner.email, invite.token),
+  ).rejects.toMatchObject({ code: "INVITATION_INVALID" });
   await service.acceptInvite(target.actor.userId, target.email, invite.token);
   await expect(
     service.acceptInvite(target.actor.userId, target.email, invite.token),
   ).rejects.toMatchObject({ code: "INVITATION_INVALID" });
+  await expect(
+    service.invite(owner.actor, { email: target.email, role: "agent" }),
+  ).rejects.toMatchObject({ code: "INVITATION_EXISTS" });
+  const expiringTarget = await memberFixture();
   const expired = await service.invite(owner.actor, {
-    email: target.email,
+    email: expiringTarget.email,
     role: "agent",
   });
   const root = new Pool({ connectionString: c.migrationUrl });
@@ -56,6 +63,10 @@ test("invitation expires and cannot be accepted twice or by a different email", 
   );
   await root.end();
   await expect(
-    service.acceptInvite(target.actor.userId, target.email, expired.token),
+    service.acceptInvite(
+      expiringTarget.actor.userId,
+      expiringTarget.email,
+      expired.token,
+    ),
   ).rejects.toMatchObject({ code: "INVITATION_INVALID" });
 });

@@ -761,6 +761,83 @@ test.each(["site", "visitor", "workspace"] as const)(
     ).toBe("suppressed");
   },
 );
+test("temporary import gates preserve retries; permanent revocation suppresses only after a physical lease expires", async () => {
+  await disableAll();
+  sent.length = 0;
+  outcome = { status: "retry", code: "REJECTED" };
+  const f = await fixture();
+  await hooks.create(f.actor, {
+    url: "https://receiver.example.test",
+    event_types: ["message.created"],
+    include_body: true,
+  });
+  await f.create();
+  await tick();
+  const d = (await hooks.deliveries(f.actor))[0];
+  await due(d.id);
+  await db.root.query(
+    "UPDATE workspaces SET lifecycle='importing' WHERE id=$1",
+    [f.actor.workspaceId],
+  );
+  await tick();
+  expect(
+    (
+      await db.root.query("SELECT state FROM webhook_deliveries WHERE id=$1", [
+        d.id,
+      ])
+    ).rows[0].state,
+  ).toBe("queued");
+  await db.root.query(
+    "UPDATE workspaces SET lifecycle='deleting' WHERE id=$1",
+    [f.actor.workspaceId],
+  );
+  await db.root.query(
+    "UPDATE webhook_deliveries SET state='running',lease_until=clock_timestamp()+interval '1 minute' WHERE id=$1",
+    [d.id],
+  );
+  await db.root.query(
+    "UPDATE webhook_journal SET state='started',error_code=NULL,finished_at=NULL WHERE delivery_id=$1",
+    [d.id],
+  );
+  await tick();
+  expect(
+    (
+      await db.root.query("SELECT state FROM webhook_deliveries WHERE id=$1", [
+        d.id,
+      ])
+    ).rows[0].state,
+  ).toBe("running");
+  expect(
+    (
+      await db.root.query(
+        "SELECT state FROM webhook_journal WHERE delivery_id=$1",
+        [d.id],
+      )
+    ).rows[0].state,
+  ).toBe("started");
+  await db.root.query(
+    "UPDATE webhook_deliveries SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1",
+    [d.id],
+  );
+  await tick();
+  expect(
+    (
+      await db.root.query("SELECT state FROM webhook_deliveries WHERE id=$1", [
+        d.id,
+      ])
+    ).rows[0].state,
+  ).toBe("suppressed");
+  expect(
+    (
+      await db.root.query(
+        "SELECT state,error_code FROM webhook_journal WHERE delivery_id=$1",
+        [d.id],
+      )
+    ).rows[0],
+  ).toEqual({ state: "unknown", error_code: "TIMEOUT" });
+  expect(sent).toHaveLength(1);
+});
+
 test("handoff emits catalog metadata only and endpoint mutation after validation postpones send until current policy", async () => {
   await disableAll();
   sent.length = 0;

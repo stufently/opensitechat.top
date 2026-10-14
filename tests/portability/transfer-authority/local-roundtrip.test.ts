@@ -30,11 +30,45 @@ import { ProjectTransferCleanup } from "../../../packages/adapters/src/portabili
 import { PrivacyQueueCleaner } from "../../../packages/adapters/src/privacy/queue.js";
 import { ProjectTransferFinalizer } from "../../../packages/adapters/src/portability/transfer/finalizer.js";
 import { ENTITY_NAMES } from "../../../packages/domain/src/portability/protocol/archive-types.js";
+import { returnProjectToSaaS } from "../helpers/return-project-to-saas.js";
 
-test.each(["fresh", "stale-replay", "stale-mfa", "rotated-factor"])(
+test.each([
+  "fresh",
+  "stale-replay",
+  "stale-mfa",
+  "rotated-factor",
+  "fresh-saas-out",
+  "fresh-saas-in",
+])(
   "production project authority actual 22-family finalization: %s",
   async (scenario) => {
-    await withPublishedTransfer(async (f) => {
+    const transferFixture = (
+      run: Parameters<typeof withPublishedTransfer>[0],
+    ) =>
+      withPublishedTransfer(run, {
+        sourceMode: scenario === "fresh-saas-out" ? "saas" : "selfhosted",
+        targetMode: scenario === "fresh-saas-in" ? "saas" : "selfhosted",
+        preserveOwner: scenario.startsWith("fresh-saas"),
+      });
+    await transferFixture(async (f) => {
+      const expectedSource =
+        scenario === "fresh-saas-out" ? "saas" : "selfhosted";
+      const expectedTarget =
+        scenario === "fresh-saas-in" ? "saas" : "selfhosted";
+      expect(
+        (
+          await f.db.root.query("SELECT mode FROM workspaces WHERE id=$1", [
+            f.actor.workspaceId,
+          ])
+        ).rows[0].mode,
+      ).toBe(expectedSource);
+      expect(
+        (
+          await f.db.root.query("SELECT mode FROM workspaces WHERE id=$1", [
+            f.target.workspaceId,
+          ])
+        ).rows[0].mode,
+      ).toBe(expectedTarget);
       const targetOrigin = randomUUID(),
         paths = {
           directory: `${f.directory}/target-journal`,
@@ -282,7 +316,7 @@ test.each(["fresh", "stale-replay", "stale-mfa", "rotated-factor"])(
             'UPDATE "twoFactor" SET secret=$2 WHERE id=$1',
             [factorId, "rotated-fixture-secret"],
           );
-        if (scenario !== "fresh") {
+        if (!scenario.startsWith("fresh")) {
           await expect(
             finalizer.finalizeLocal(
               { userId: f.actor.userId, sessionId },
@@ -485,6 +519,15 @@ test.each(["fresh", "stale-replay", "stale-mfa", "rotated-factor"])(
         } finally {
           await sourcePrivacy.stop();
           await cleaner.stop();
+        }
+        if (scenario === "fresh-saas-out") {
+          await returnProjectToSaaS({
+            fixture: f,
+            source: f.target,
+            sourceJournal: journal,
+            sourceOrigin: targetOrigin,
+            sessionId,
+          });
         }
       } finally {
         await runner.stop();

@@ -362,9 +362,17 @@ async function approvedFunctions(
     "SELECT 1 FROM public.schema_migrations WHERE version=$1",
     ["0048-free-quotas.sql"],
   );
-  return free.rowCount === 1
-    ? [...withRuntime, ...FREE_QUOTA_FUNCTIONS]
-    : withRuntime;
+  const withFree =
+    free.rowCount === 1
+      ? [...withRuntime, ...FREE_QUOTA_FUNCTIONS]
+      : withRuntime;
+  const completion = await client.query(
+    "SELECT 1 FROM public.schema_migrations WHERE version=$1",
+    ["0049-free-quota-completion.sql"],
+  );
+  return completion.rowCount === 1
+    ? [...withFree, fn("public.quota_import_write_guard()", false)]
+    : withFree;
 }
 
 function fn(signature: string, securityDefiner: boolean): PrivacyFunction {

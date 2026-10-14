@@ -265,7 +265,7 @@ test("the same requested maximum replays one cap and a different maximum conflic
   });
 }, 120_000);
 
-test("a saas workspace is refused before a job cap is written", async () => {
+test("a SaaS up-to honors the shared technical budget", async () => {
   await useDatabase(async (db) => {
     const owner = (await db.member("owner")).actor;
     const created = await db.auth.query<{ id: string }>(
@@ -289,17 +289,39 @@ test("a saas workspace is refused before a job cap is written", async () => {
       membershipId: member.rows[0]!.id,
       userId: member.rows[0]!.user_id,
     };
+    const workspaceCeiling = 1024 * 1024 * 1024;
     await configureBudget(db, owner.workspaceId, TEN_MIB);
     const jobId = randomUUID();
     await prepareUpload(db, actor, jobId);
-    await expect(
-      reserveUpTo(db, actor, jobId, "upload", ONE_MIB),
-    ).rejects.toMatchObject({
-      code: "42501",
-    });
+    const reserved = await reserveUpTo(db, actor, jobId, "upload", ONE_MIB);
+    expect(reserved.id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
+    expect(reserved.reserved_bytes).toBe(String(ONE_MIB));
     expect(await jobCap(db, jobId)).toEqual({
-      quota_reservation_id: null,
-      temporary_byte_cap: null,
+      quota_reservation_id: reserved.id,
+      temporary_byte_cap: String(ONE_MIB),
+    });
+
+    const secondJob = randomUUID();
+    await prepareUpload(db, actor, secondJob);
+    const requested = workspaceCeiling + 1;
+    const bounded = await reserveUpTo(
+      db,
+      actor,
+      secondJob,
+      "upload",
+      requested,
+    );
+    const sharedRemaining = TEN_MIB - ONE_MIB;
+    expect(requested).toBeGreaterThan(workspaceCeiling);
+    expect(bounded.reserved_bytes).toBe(
+      String(Math.min(workspaceCeiling, sharedRemaining)),
+    );
+    expect(bounded.id).not.toBe(reserved.id);
+    expect(await jobCap(db, secondJob)).toEqual({
+      quota_reservation_id: bounded.id,
+      temporary_byte_cap: bounded.reserved_bytes,
     });
   });
 }, 120_000);

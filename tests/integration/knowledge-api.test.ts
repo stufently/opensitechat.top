@@ -279,3 +279,85 @@ test("HTTP imports enqueue only verified HTTPS pages; durable status hides execu
     ).statusCode,
   ).toBe(422);
 });
+
+test("archived cleanup requires current Admin, cookie reauthentication and canonical Origin", async () => {
+  const owner = await db.member();
+  const site = await new WorkspacesService(db.pool).createSite(owner.actor, {
+    name: "Cleanup API",
+  });
+  const h = await headers(owner.actor);
+  const base = `/api/v1/workspaces/${owner.actor.workspaceId}/sites/${site.id}/knowledge`;
+  const staged = await app.inject({
+    method: "POST",
+    url: `${base}/versions`,
+    headers: h,
+    payload: { title: "Retained", body: "Archived content" },
+  });
+  expect(staged.statusCode).toBe(201);
+  const source = staged.json().source;
+  expect(
+    (
+      await app.inject({
+        method: "DELETE",
+        url: `${base}/${source.id}`,
+        headers: h,
+        payload: { expected_version: source.version },
+      })
+    ).statusCode,
+  ).toBe(200);
+  const archived = await app.inject({
+    method: "GET",
+    url: `${base}/archived`,
+    headers: h,
+  });
+  expect(archived.statusCode).toBe(200);
+  expect(archived.headers["cache-control"]).toBe("no-store");
+  expect(archived.json().items).toEqual([
+    expect.objectContaining({ id: source.id, version: source.version + 1 }),
+  ]);
+  expect(archived.json().items[0]).not.toHaveProperty("body");
+  const url = `${base}/${source.id}/purge`;
+  const payload = {
+    expected_version: source.version + 1,
+    password: "Strong-fixture-password!42",
+  };
+  for (const [requestHeaders, body, status] of [
+    [{ ...h, authorization: "Bearer forbidden" }, payload, 401],
+    [{ cookie: h.cookie }, payload, 403],
+    [{ ...h, origin: "https://foreign.example" }, payload, 403],
+    [h, { ...payload, password: "Incorrect" }, 401],
+    [h, { ...payload, expected_version: source.version }, 409],
+  ] as const) {
+    const response = await app.inject({
+      method: "POST",
+      url,
+      headers: requestHeaders,
+      payload: body,
+    });
+    expect(response.statusCode).toBe(status);
+    expect(response.headers["cache-control"]).toBe("no-store");
+  }
+  const deleted = await app.inject({
+    method: "POST",
+    url,
+    headers: h,
+    payload,
+  });
+  expect(deleted.statusCode).toBe(200);
+  expect(deleted.json()).toEqual({ deleted: true });
+  expect(
+    (
+      await app.inject({ method: "GET", url: `${base}/archived`, headers: h })
+    ).json().items,
+  ).toEqual([]);
+  await db.root.query("UPDATE memberships SET role='agent' WHERE id=$1", [
+    owner.actor.membershipId,
+  ]);
+  expect(
+    (await app.inject({ method: "GET", url: `${base}/archived`, headers: h }))
+      .statusCode,
+  ).toBe(403);
+  expect(
+    (await app.inject({ method: "POST", url, headers: h, payload })).statusCode,
+  ).toBe(403);
+});

@@ -339,10 +339,9 @@ test("ready upload keeps actual bytes and original retry cap; other workspace ca
   });
 }, 120_000);
 
-test("a saas begin is unavailable before a job, object, or writer persists", async () => {
+test("a saas begin grants the shared budget and one upload admission", async () => {
   await useDatabase(async (db) => {
     const owner = (await db.member("owner")).actor;
-    await configureBudget(db, owner.workspaceId, 1024);
     const created = await db.auth.query<{ id: string }>(
       "SELECT create_workspace($1, $2, 'saas') AS id",
       [owner.userId, "Quota adapter SaaS"],
@@ -359,35 +358,52 @@ test("a saas begin is unavailable before a job, object, or writer persists", asy
         WHERE workspace_id = $1::uuid AND user_id = $2 AND state = 'active' AND role = 'owner'`,
       [workspaceId, owner.userId],
     );
+    await configureBudget(db, workspaceId, 1024);
+    const uploads = store(db, new SelfhostProtocolQuota());
     const jobId = randomUUID();
-    const refusal = await store(db, new SelfhostProtocolQuota())
-      .begin({
-        jobId,
-        writerId: randomUUID(),
-        objectId: randomUUID(),
-        originId: randomUUID(),
-        workspaceId,
-        membershipId: member.rows[0]!.id,
-        userId: member.rows[0]!.user_id,
-        maximumBytes: 2048n,
-      })
-      .then(
-        () => {
-          throw new Error("saas begin was admitted");
-        },
-        (error: unknown) => error,
-      );
-    expect(refusal).toBeInstanceOf(DomainError);
-    expect(refusal).toMatchObject({
-      status: 503,
-      code: "PORTABILITY_UNAVAILABLE",
+    const input = {
+      jobId,
+      writerId: randomUUID(),
+      objectId: randomUUID(),
+      originId: randomUUID(),
+      workspaceId,
+      membershipId: member.rows[0]!.id,
+      userId: member.rows[0]!.user_id,
+      maximumBytes: 2048n,
+    };
+    const admitted = await uploads.begin(input);
+    expect(admitted).toMatchObject({
+      jobId,
+      writerId: input.writerId,
+      objectId: input.objectId,
+      maximumBytes: 1024n,
     });
-    expect((refusal as DomainError).details).toBeUndefined();
     expect(await rowCounts(db, jobId)).toEqual({
-      jobs: 0,
-      objects: 0,
-      writers: 0,
+      jobs: 1,
+      objects: 1,
+      writers: 1,
     });
+    expect((await uploadRow(db, jobId))?.temporary_byte_cap).toBe("1024");
+    const requested = await db.root.query<{ requested: string | null }>(
+      `SELECT protocol_quota->>'requestedMaximum' AS requested
+         FROM public.portability_jobs WHERE id = $1::uuid`,
+      [jobId],
+    );
+    expect(requested.rows[0]?.requested).toBe("2048");
+    const replay = await uploads.begin(input);
+    expect(replay).toEqual(admitted);
+    expect((await uploadRow(db, jobId))?.temporary_byte_cap).toBe("1024");
+    expect(await rowCounts(db, jobId)).toEqual({
+      jobs: 1,
+      objects: 1,
+      writers: 1,
+    });
+    const requestedAgain = await db.root.query<{ requested: string | null }>(
+      `SELECT protocol_quota->>'requestedMaximum' AS requested
+         FROM public.portability_jobs WHERE id = $1::uuid`,
+      [jobId],
+    );
+    expect(requestedAgain.rows[0]?.requested).toBe("2048");
   });
 }, 120_000);
 

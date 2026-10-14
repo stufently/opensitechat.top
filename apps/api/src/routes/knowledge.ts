@@ -1,11 +1,15 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 import { Type } from "@sinclair/typebox";
+import { APIError } from "better-auth";
+import { fromNodeHeaders } from "better-auth/node";
 import {
+  DomainError,
   UUID,
   object,
   requireRole,
 } from "../../../../packages/contracts/src/common.js";
+import type { AppConfig } from "../../../../packages/contracts/src/config.js";
 import {
   KnowledgeService,
   type SourceInput,
@@ -22,6 +26,7 @@ export async function registerKnowledge(
   auth: AuthInstance,
   authPool: Pool,
   pool: Pool,
+  config: AppConfig,
 ) {
   const kb = new KnowledgeService(pool),
     imports = new ImportsService(pool, createKnowledgeFetchPort());
@@ -40,6 +45,59 @@ export async function registerKnowledge(
     requireRole(actor, "admin");
     return actor;
   };
+  await app.register(async (scope) => {
+    scope.addHook("onRequest", async (req, reply) => {
+      reply.header("cache-control", "no-store").header("vary", "Cookie");
+      if (req.headers.authorization !== undefined)
+        throw new DomainError(401, "AUTH_REQUIRED");
+    });
+    scope.addHook("onSend", async (_req, reply) => {
+      reply.header("cache-control", "no-store").header("vary", "Cookie");
+    });
+    scope.get<{ Params: SiteParams }>(
+      `${base}/archived`,
+      { schema: { params: siteParams } },
+      async (req) => ({
+        items: await kb.listArchived(await member(req), req.params.site_id),
+      }),
+    );
+    scope.post<{
+      Params: SourceParams;
+      Body: { expected_version: number; password: string };
+    }>(
+      `${base}/:id/purge`,
+      {
+        schema: {
+          params: sourceParams,
+          body: object({
+            expected_version: expected,
+            password: Type.String({ minLength: 1, maxLength: 256 }),
+          }),
+        },
+      },
+      async (req) => {
+        const actor = await member(req);
+        if (req.headers.origin !== new URL(config.publicUrl).origin)
+          throw new DomainError(403, "INVALID_ORIGIN");
+        try {
+          await auth.api.verifyPassword({
+            headers: fromNodeHeaders(req.headers),
+            body: { password: req.body.password },
+          });
+        } catch (error) {
+          if (error instanceof APIError)
+            throw new DomainError(401, "REAUTH_REQUIRED");
+          throw error;
+        }
+        return kb.purgeArchived(
+          actor,
+          req.params.site_id,
+          req.params.id,
+          req.body.expected_version,
+        );
+      },
+    );
+  });
   app.get<{ Params: SiteParams }>(
     `${base}/gaps`,
     { schema: { params: siteParams } },

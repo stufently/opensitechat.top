@@ -196,8 +196,8 @@ export class WorkspacesService {
         const token = `${a.workspaceId}.${randomBytes(32).toString("base64url")}`;
         const hash = createHash("sha256").update(token).digest("hex");
         await tx.query(
-          "UPDATE invitations SET token_hash=$2,expires_at=CASE WHEN expires_at>now() THEN expires_at ELSE now()+interval '7 days' END WHERE id=$1",
-          [id, hash],
+          "UPDATE invitations SET token_hash=$2,invited_by=$3,expires_at=CASE WHEN expires_at>now() THEN expires_at ELSE now()+interval '7 days' END WHERE id=$1",
+          [id, hash, a.membershipId],
         );
         await audit(tx, a, "invitation.reissued", id);
         return { id, token };
@@ -230,14 +230,13 @@ export class WorkspacesService {
       const hash = createHash("sha256").update(token).digest("hex");
       const row = (
         await tx.query(
-          "SELECT * FROM invitations WHERE token_hash=$1 FOR UPDATE",
+          "SELECT *,(expires_at>now() AND accepted_at IS NULL AND EXISTS(SELECT 1 FROM memberships m WHERE m.id=invitations.invited_by AND m.workspace_id=invitations.workspace_id AND m.state='active' AND m.role IN('owner','admin'))) AS admissible FROM invitations WHERE token_hash=$1 FOR UPDATE",
           [hash],
         )
       ).rows[0];
       if (
         !row ||
-        row.accepted_at ||
-        new Date(row.expires_at).getTime() < Date.now() ||
+        row.admissible !== true ||
         row.email.toLowerCase() !== email.trim().toLowerCase()
       )
         throw new DomainError(409, "INVITATION_INVALID");
@@ -245,7 +244,7 @@ export class WorkspacesService {
         row.id,
       ]);
       await tx.query(
-        "INSERT INTO memberships(workspace_id,user_id,role)VALUES($1,$2,$3)ON CONFLICT(workspace_id,user_id)DO UPDATE SET state='active',role=CASE WHEN memberships.role='owner'THEN'owner'ELSE EXCLUDED.role END",
+        "INSERT INTO memberships(workspace_id,user_id,role)VALUES($1,$2,$3)ON CONFLICT(workspace_id,user_id)DO UPDATE SET state='active',role=CASE WHEN memberships.role='owner' AND memberships.state='active' THEN'owner'ELSE EXCLUDED.role END",
         [workspace, userId, row.role],
       );
       return { workspace_id: workspace };

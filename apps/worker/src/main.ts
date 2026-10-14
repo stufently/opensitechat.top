@@ -1,3 +1,4 @@
+import { configurePortabilityTemporaryBudget } from "../../../packages/adapters/src/portability/temporary-budget.js";
 import { Pool } from "pg";
 import { createWebhookPort } from "../../../packages/adapters/src/integrations/webhooks.js";
 import { WebhooksService } from "../../../packages/domain/src/integrations/webhooks.js";
@@ -177,6 +178,7 @@ async function start() {
       return true;
     }
   };
+  await configurePortabilityTemporaryBudget(config, pool);
   runtime = await createPrivacyRuntime(
     config,
     tenant,

@@ -52,7 +52,12 @@ for (const locale of ["en", "ru"] as const)
       .getByRole("textbox", { name: labels.body, exact: true })
       .fill("Support hours old published content.");
     await page.getByRole("button", { name: labels.save, exact: true }).click();
-    const card = page.locator("article.site-card").filter({ hasText: title });
+    const card = page
+      .locator("article.site-card")
+      .filter({ hasText: title })
+      .filter({
+        has: page.getByRole("button", { name: labels.versions, exact: true }),
+      });
     await expect(card.getByText(labels.draft, { exact: true })).toBeVisible();
     await card
       .getByRole("button", { name: labels.publish, exact: true })
@@ -103,4 +108,28 @@ for (const locale of ["en", "ru"] as const)
       .getByRole("button", { name: labels.remove, exact: true })
       .click();
     await expect(card).toHaveCount(0);
+    const archived = page.getByRole("region", {
+      name: locale === "en" ? "Archived sources" : "Архивные источники",
+    });
+    await expect(archived.getByText(title, { exact: true })).toBeVisible();
+    const row = archived.locator("article").filter({ hasText: title });
+    await row
+      .getByLabel(
+        locale === "en" ? "Confirm your password" : "Подтвердите пароль",
+      )
+      .fill(f.password);
+    await row
+      .getByLabel(
+        locale === "en"
+          ? "I understand this is permanent"
+          : "Я понимаю, что это необратимо",
+      )
+      .check();
+    await row
+      .getByRole("button", {
+        name: locale === "en" ? "Delete permanently" : "Удалить навсегда",
+        exact: true,
+      })
+      .click();
+    await expect(row).toHaveCount(0);
   });

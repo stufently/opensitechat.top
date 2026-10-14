@@ -206,7 +206,7 @@ export class PortabilityService {
         );
         if (gate.rows.length !== 1 || gate.rows[0]!.lifecycle !== "active")
           throw denied();
-        if (gate.rows[0]!.mode !== "selfhosted") throw unavailable();
+        if (!admitsStoredMode(gate.rows[0]!.mode)) throw unavailable();
         const created = await tx.query<{ id: string }>(
           `SELECT public.portability_request_export(
            $1::text, $2::text, $3::uuid, $4::uuid, $5::text, $6::uuid[], $7::boolean
@@ -258,7 +258,7 @@ export class PortabilityService {
         );
         if (locked.rows.length !== 1 || locked.rows[0]!.lifecycle !== "active")
           throw denied();
-        if (locked.rows[0]!.mode !== "selfhosted") throw unavailable();
+        if (!admitsStoredMode(locked.rows[0]!.mode)) throw unavailable();
         const created = await tx.query<{ id: string }>(
           `SELECT public.transfer_request_export(
            $1::uuid, $2::text, $3::text, $4::uuid, $5::uuid, $6::text
@@ -1538,6 +1538,15 @@ function journalError(): DomainError {
 function journalErrorFrom(error: unknown): DomainError {
   if (error instanceof DomainError) return error;
   return journalError();
+}
+
+const STORED_PORTABILITY_MODES: ReadonlySet<string> = new Set([
+  "saas",
+  "selfhosted",
+]);
+
+function admitsStoredMode(mode: string): boolean {
+  return STORED_PORTABILITY_MODES.has(mode);
 }
 
 function denied(): DomainError {

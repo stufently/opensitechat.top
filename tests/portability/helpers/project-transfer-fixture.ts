@@ -9,7 +9,7 @@ import { chmod, mkdtemp, mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { expect } from "vitest";
 import { LocalStorage } from "../../../packages/adapters/src/storage/local.js";
-import { SelfhostProtocolQuota } from "../../../packages/adapters/src/portability/selfhost-protocol-quota.js";
+import { createPortabilityQuota } from "../../../packages/adapters/src/portability/workspace-quota.js";
 import {
   CompositeStoragePort,
   PortabilitySpoolStorage,
@@ -30,6 +30,7 @@ import {
   LocalTombstoneStore,
 } from "../../../packages/adapters/src/privacy/tombstones.js";
 import type { TombstonePort } from "../../../packages/domain/src/ports/tombstones.js";
+import { WorkspacesService } from "../../../packages/domain/src/workspaces/service.js";
 
 const ORIGIN = "00000000-0000-4000-8000-000000000001";
 const REQUIRED_FROM = "2020-01-01T00:00:00.000Z";
@@ -146,7 +147,7 @@ export async function withService(
         db.pool,
         db.jobs,
         storage,
-        new SelfhostProtocolQuota(),
+        createPortabilityQuota(),
         {
           hashingKey: "task14-export-service-hashing-key",
           originId,
@@ -178,20 +179,28 @@ export async function withService(
   }
 }
 
-export async function withPublishedTransfer(run: (f: any) => Promise<void>) {
+export async function withPublishedTransfer(
+  run: (f: any) => Promise<void>,
+  options: {
+    sourceMode?: "saas" | "selfhosted";
+    targetMode?: "saas" | "selfhosted";
+    preserveOwner?: boolean;
+  } = {},
+) {
   await withService(async (f) => {
-    const {
-      db,
-      seeded,
-      actor,
-      storage,
-      service,
-      directory,
-      journal,
-      ledgerId,
-    } = f;
+    const { db, seeded, actor, storage, directory, journal, ledgerId } = f;
+    await db.root.query("UPDATE workspaces SET mode=$2 WHERE id=$1", [
+      actor.workspaceId,
+      options.sourceMode ?? "selfhosted",
+    ]);
     await seedBlob(db, storage, seeded);
     await releaseSeededJob(db, seeded);
+    if (options.preserveOwner) {
+      await new WorkspacesService(db.pool).invite(
+        { ...actor, kind: "member", role: "owner" },
+        { email: `transfer-${randomUUID()}@example.test`, role: "agent" },
+      );
+    }
     const paths = {
       directory: `${directory}/gates`,
       backupDirectory: `${directory}/gates-mirror`,
@@ -214,7 +223,40 @@ export async function withPublishedTransfer(run: (f: any) => Promise<void>) {
         requiredFrom: REQUIRED_FROM,
       },
     });
-    const target = await loadActor(db);
+    let target: Awaited<ReturnType<typeof loadActor>>;
+    if (options.preserveOwner) {
+      const workspaceId = (
+        await db.auth.query("SELECT create_workspace($1,$2,$3) AS id", [
+          actor.userId,
+          "Transfer target",
+          options.targetMode ?? "selfhosted",
+        ])
+      ).rows[0].id;
+      const membership = (
+        await db.auth.query(
+          "SELECT id,role FROM auth_workspace_memberships WHERE workspace_id=$1 AND user_id=$2",
+          [workspaceId, actor.userId],
+        )
+      ).rows[0];
+      const user = (
+        await db.auth.query('SELECT email FROM "user" WHERE id=$1', [
+          actor.userId,
+        ])
+      ).rows[0];
+      target = {
+        workspaceId,
+        membershipId: membership.id,
+        userId: actor.userId,
+        role: membership.role,
+        email: user.email,
+      };
+    } else {
+      target = await loadActor(db);
+      await db.root.query("UPDATE workspaces SET mode=$2 WHERE id=$1", [
+        target.workspaceId,
+        options.targetMode ?? "selfhosted",
+      ]);
+    }
     const gateId = randomUUID(),
       targetWorkspaceId = target.workspaceId;
     await gates.prepare(actor, { gateId, targetWorkspaceId });
@@ -222,7 +264,7 @@ export async function withPublishedTransfer(run: (f: any) => Promise<void>) {
       db.pool,
       db.jobs,
       storage,
-      new SelfhostProtocolQuota(),
+      createPortabilityQuota(),
       {
         hashingKey: "task14-export-service-hashing-key",
         originId: ORIGIN,

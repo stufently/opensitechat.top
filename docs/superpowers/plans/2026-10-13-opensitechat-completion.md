@@ -46,13 +46,13 @@ Delivered additive0047 for lifecycle/runtime capabilities. Free quota starts0048
 
 ## 15 — Free cloud policy
 
-Paused for the owner-requested server reboot. Partial0048/staff/usage units have scoped18tests and2Chromium flows passing; the remaining factory/cleanup/hardening/roundtrip/restore/review work is explicitly open in [checkpoint](../../acceptance/task15-reboot-checkpoint/report.md). Continue remaining schema in0049, never edit committed0048.
+Complete after the owner resumed work. Additive0049 delivered with trusted Free quotas, cleanup, staff hardening, real22-family transfer,179-owner cold/no-owner restore, actualGrok/AGYreviews and whole1052/1052backend plus18/18three-engine browser checks. [Evidence](../../acceptance/task15-free-quota-completion/report.md).001–048 remain immutable; onboarding follows in0050.
 
-- [ ] Integrate and renumber the existing private draft into0048 and finish remaining schema in0049 only after reviewing/fixing immutable requested-hash replay and actual import seams.
-- [ ] Enforce trusted server-mode policy atomically:1site,2staff including Owner/pending invites,500UTC-month conversations,500MiB live/reserved files,50retained sources,8000retained chunks,90-day retention with existing notice flow. Self-hosted has no licensing quotas.
-- [ ] Integrate conversation create/reopen/idempotency, site/member/invite, real staff invite/accept/reissue API/UI including expired-seat admission, attachment and KB allocation/cleanup, import reservations and activation. Client flags cannot establish authority or change mode.
-- [ ] Add usage API/UI and80%/100% warnings, quota fallback and14-day administrative reduction notice.
-- [ ] Verify boundary/concurrent501st, UTC rollover and grace, lock order, reservation replay/unknown writers/actual cleanup and real SaaS→selfhost→SaaS22-family roundtrip.
+- [x] Integrate and renumber the existing private draft into0048 and finish remaining schema in0049 only after reviewing/fixing immutable requested-hash replay and actual import seams.
+- [x] Enforce trusted server-mode policy atomically:1site,2staff including Owner/pending invites,500UTC-month conversations,500MiB live/reserved files,50retained sources,8000retained chunks,90-day retention with existing notice flow. Self-hosted has no licensing quotas.
+- [x] Integrate conversation create/reopen/idempotency, site/member/invite, real staff invite/accept/reissue API/UI including expired-seat admission, attachment and KB allocation/cleanup, import reservations and activation. Client flags cannot establish authority or change mode.
+- [x] Add usage API/UI and80%/100% warnings, quota fallback and14-day administrative reduction notice.
+- [x] Verify boundary/concurrent501st, UTC rollover and grace, lock order, reservation replay/unknown writers/actual cleanup and real SaaS→selfhost→SaaS22-family roundtrip.
 
 ## 16 — Free cloud onboarding and abuse
 

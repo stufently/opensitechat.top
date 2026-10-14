@@ -246,6 +246,65 @@ export class KnowledgeService {
       ).rows;
     });
   }
+  async listArchived(actor: Member, siteId: string) {
+    return memberTx(this.pool, actor, async (tx, a) => {
+      requireRole(a, "admin");
+      await ensureAISettings(tx, siteId);
+      return (
+        await tx.query(
+          "SELECT id,title,version,updated_at FROM knowledge_sources WHERE site_id=$1 AND state='archived' ORDER BY updated_at DESC,id LIMIT 500",
+          [siteId],
+        )
+      ).rows;
+    });
+  }
+  async purgeArchived(
+    actor: Member,
+    siteId: string,
+    id: string,
+    expected: number,
+  ) {
+    requireExpected(expected);
+    try {
+      return await memberTx(
+        this.pool,
+        actor,
+        async (tx, a) => {
+          await lockKnowledgeSite(tx, a, siteId);
+          const source = (
+            await tx.query(
+              "SELECT version,state,published FROM knowledge_sources WHERE site_id=$1 AND id=$2 FOR UPDATE",
+              [siteId, id],
+            )
+          ).rows[0];
+          if (!source) throw new DomainError(404, "NOT_FOUND");
+          if (source.version !== expected)
+            throw new DomainError(409, "VERSION_CONFLICT");
+          if (source.state !== "archived" || source.published)
+            throw new DomainError(409, "KNOWLEDGE_NOT_ARCHIVED");
+          const referenced = (
+            await tx.query(
+              "SELECT EXISTS(SELECT 1 FROM ai_run_sources WHERE source_id=$1) OR EXISTS(SELECT 1 FROM knowledge_import_jobs WHERE source_id=$1) AS referenced",
+              [id],
+            )
+          ).rows[0].referenced;
+          if (referenced) throw new DomainError(409, "KNOWLEDGE_REFERENCED");
+          await tx.query(
+            "DELETE FROM knowledge_sources WHERE site_id=$1 AND id=$2",
+            [siteId, id],
+          );
+          await audit(tx, a, "knowledge.purged", id);
+          return { deleted: true as const };
+        },
+        true,
+      );
+    } catch (error) {
+      // A concurrent provenance insert must still preserve its source via the FK.
+      if ((error as { code?: string }).code === "23503")
+        throw new DomainError(409, "KNOWLEDGE_REFERENCED");
+      throw error;
+    }
+  }
   async stage(
     actor: Member,
     siteId: string,

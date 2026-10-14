@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { WorkspacesService } from "../../packages/domain/src/workspaces/service.js";
 import { chmod, mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
@@ -238,7 +239,7 @@ test("requests one ordinary export, replays the key, and downloads the archive",
   });
 }, 120_000);
 
-test("denies an agent and a foreign member, and refuses SaaS before any export row", async () => {
+test("denies an agent and a foreign member, and admits a bounded free SaaS export", async () => {
   await withService(async ({ db, seeded, storage, service }) => {
     await seedBlob(db, storage, seeded);
     const before = await jobCount(db, seeded.workspaceId);
@@ -279,20 +280,30 @@ test("denies an agent and a foreign member, and refuses SaaS before any export r
         WHERE workspace_id = $1::uuid AND user_id = $2 AND state = 'active' AND role = 'owner'`,
       [saasId, owner.userId],
     );
-    await expectCode(
-      () =>
-        service.requestExport(
-          {
-            workspaceId: saasId,
-            membershipId: member.rows[0]!.id,
-            userId: member.rows[0]!.user_id,
-          },
-          {},
-          randomUUID(),
-        ),
-      "PORTABILITY_UNAVAILABLE",
+    const saasOwner = {
+      kind: "member" as const,
+      role: "owner" as const,
+      workspaceId: saasId,
+      membershipId: member.rows[0]!.id,
+      userId: member.rows[0]!.user_id,
+    };
+    const site = await new WorkspacesService(db.pool).createSite(saasOwner, {
+      name: "Free export",
+      origin: "https://free-export.example",
+    });
+    const queued = await service.requestExport(
+      saasOwner,
+      { siteIds: [site.id] },
+      randomUUID(),
     );
-    expect(await jobCount(db, saasId)).toBe(0);
+    expect(queued).toMatchObject({
+      id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      kind: "export",
+      state: "queued",
+    });
+    expect(await jobCount(db, saasId)).toBe(1);
+    const cancelled = await service.cancel(saasOwner, queued.id);
+    expect(cancelled.id).toBe(queued.id);
     expect(await readBytes(await storage.open(seeded.readyKey))).toEqual(BLOB);
   });
 }, 120_000);

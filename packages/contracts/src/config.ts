@@ -75,6 +75,9 @@ export const ConfigSchema = Type.Object({
   ),
   mode: Type.Union([Type.Literal("selfhosted"), Type.Literal("saas")]),
   publicUrl: Type.String({ format: "uri" }),
+  portabilityTemporaryBudgetBytes: Type.Optional(
+    Type.String({ pattern: "^[1-9][0-9]*$", maxLength: 19 }),
+  ),
   widgetUrl: Type.String({ format: "uri" }),
   migrationUrl: Type.String(),
   tenantUrl: Type.String(),
@@ -433,6 +436,19 @@ export function resolvePortabilitySpoolPath(
   return spoolPath;
 }
 
+export function parsePortabilityTemporaryBudget(value?: string): string {
+  if (value === undefined) return "10737418240";
+  const match = /^[1-9][0-9]*$/.exec(value);
+  if (
+    !match ||
+    match[0] !== value ||
+    value.length > 19 ||
+    BigInt(value) > 9223372036854775807n
+  )
+    throw new Error("INVALID_PORTABILITY_CONFIGURATION");
+  return value;
+}
+
 export type AppConfig = Static<typeof ConfigSchema>;
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const required = (key: string) => {
@@ -468,6 +484,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     }),
     mode: env.APP_MODE === "saas" ? "saas" : "selfhosted",
     publicUrl: required("PUBLIC_URL"),
+    portabilityTemporaryBudgetBytes: parsePortabilityTemporaryBudget(
+      env.PORTABILITY_TEMPORARY_BUDGET_BYTES,
+    ),
     widgetUrl: env.WIDGET_URL ?? required("PUBLIC_URL"),
     migrationUrl: env.MIGRATION_DATABASE_URL ?? "",
     tenantUrl: required("DATABASE_URL"),

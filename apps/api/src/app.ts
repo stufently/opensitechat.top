@@ -1,3 +1,4 @@
+import { configurePortabilityTemporaryBudget } from "../../../packages/adapters/src/portability/temporary-budget.js";
 import { registerPortability } from "./routes/portability.js";
 import { registerPortabilityTransfer } from "./routes/portability-transfer.js";
 import type { SafeTransferHttps } from "../../../packages/adapters/src/portability/transfer/safe-https.js";
@@ -174,6 +175,7 @@ export async function buildApp(
         return true;
       }
     };
+    await configurePortabilityTemporaryBudget(config, jobs);
     runtime = await createPrivacyRuntime(config, pool, jobs, storage, blocked);
     transfer = await createTransferRuntime(config, pool, jobs);
     portability = createPortabilityRuntime(
@@ -328,7 +330,7 @@ export async function buildApp(
     );
     const ai = new AIService(pool, providers, config.mode);
     await registerAI(app, auth, authPool, pool, ai, config.masterKey);
-    await registerKnowledge(app, auth, authPool, pool);
+    await registerKnowledge(app, auth, authPool, pool, config);
     await registerReporting(app, config, auth, authPool, pool);
     let ticking = false;
     aiTimer = setInterval(async () => {

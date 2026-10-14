@@ -1,0 +1,127 @@
+{
+  "task15-backend-final-r3": {
+    "argv": [
+      "bash",
+      "scripts/private-runtime.sh",
+      "node_modules/.bin/vitest",
+      "run"
+    ],
+    "exit_code": 0,
+    "seconds": 1150.81,
+    "summary": [
+      "Test Files  172 passed (172)",
+      "Tests  1052 passed (1052)",
+      "Duration  1150.38s (tests 86%, import 13%)"
+    ]
+  },
+  "task15-final-types-r3": {
+    "argv": [
+      "pnpm",
+      "typecheck"
+    ],
+    "exit_code": 0,
+    "seconds": 1.7,
+    "counts": []
+  },
+  "task15-final-lint-r3": {
+    "argv": [
+      "pnpm",
+      "lint"
+    ],
+    "exit_code": 0,
+    "seconds": 0.47,
+    "counts": [
+      "Found 27 warnings",
+      "Found 20 infos"
+    ]
+  },
+  "task15-final-build-r3": {
+    "argv": [
+      "pnpm",
+      "build"
+    ],
+    "exit_code": 0,
+    "seconds": 1.74,
+    "counts": []
+  },
+  "task15-browser-final": {
+    "exit_code": 0,
+    "seconds": 63.28,
+    "counts": [
+      "18 passed"
+    ]
+  },
+  "immutable-migrations-check": {
+    "count": 48,
+    "changed": []
+  },
+  "task15-fixes-final": {
+    "argv": [
+      "bash",
+      "scripts/private-runtime.sh",
+      "node_modules/.bin/vitest",
+      "run",
+      "tests/integration/free-quota-hooks.test.ts",
+      "tests/portability/import-core/quota-exclusion.test.ts",
+      "tests/portability/transfer-authority/local-roundtrip.test.ts",
+      "tests/portability/function-ownership.integration.test.ts",
+      "tests/portability/import-core/materializer.test.ts",
+      "tests/restore/p0.test.ts"
+    ],
+    "exit_code": 0,
+    "seconds": 44.91,
+    "summary": [
+      "Test Files  6 passed (6)",
+      "Tests  39 passed (39)",
+      "Duration  44.56s (tests 85%, import 13%, transform 2%)"
+    ]
+  },
+  "webhook-lease-boundary-green": {
+    "argv": [
+      "bash",
+      "scripts/private-runtime.sh",
+      "node_modules/.bin/vitest",
+      "run",
+      "tests/integration/integrations.test.ts",
+      "-t",
+      "temporary import gates|lifecycle revocation"
+    ],
+    "exit_code": 0,
+    "seconds": 4.22,
+    "summary": [
+      "Test Files  1 passed (1)",
+      "Tests  4 passed | 32 skipped (36)",
+      "Duration  3.78s (tests 57%, import 32%, transform 10%)"
+    ]
+  },
+  "source_freeze": {
+    "files": 38,
+    "unchanged": true
+  },
+  "reviews": {
+    "agy-review": {
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 69.79,
+      "bytes": 10214
+    },
+    "agy-post-fix": {
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 41.29,
+      "bytes": 5971
+    },
+    "agy-webhook": {
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 24.89,
+      "bytes": 2769
+    },
+    "grok_sql": {
+      "exit_code": 0,
+      "seconds": 287.68,
+      "stderr_bytes": 0,
+      "turns": 1
+    }
+  }
+}

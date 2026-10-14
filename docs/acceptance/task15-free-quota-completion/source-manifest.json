@@ -1,0 +1,157 @@
+{
+  "base": "cc305b32b094bb870970566aed3cab5c85b569ac",
+  "files": [
+    {
+      "path": "apps/api/src/app.ts",
+      "sha256": "64a8281371dd72b520dd460e96871f4e185c1a0afcda77eb0bd02ba8a2a8c748"
+    },
+    {
+      "path": "apps/api/src/portability-runtime.ts",
+      "sha256": "367ff2bf7c94281a30441631719bb580e9dd4c73ff582d975a7db8f843f51b52"
+    },
+    {
+      "path": "apps/api/src/routes/knowledge.ts",
+      "sha256": "968eec91f0af5d32675c0dbade5c54d5bf5e53a1f51ff4997fe2693870934b33"
+    },
+    {
+      "path": "apps/dashboard/src/knowledge-archive.tsx",
+      "sha256": "b0c5b4050726e4c04772d030ff818883b427f910c3c4a9cb9a8314afa17a27fb"
+    },
+    {
+      "path": "apps/dashboard/src/knowledge.tsx",
+      "sha256": "067659d3ac6156d3beb604f12046b10920c63a0d984d73dd69be03ad2d406056"
+    },
+    {
+      "path": "apps/worker/src/main.ts",
+      "sha256": "0bdc80e38221682a9ab11f27e0077cf65995f6426f4877b3fc64a256306ded25"
+    },
+    {
+      "path": "biome.json",
+      "sha256": "b044c5568395f6be2c934d26a289a0029ff904453a96920ce01b2c73d949cbe0"
+    },
+    {
+      "path": "deploy/compose/.env.example",
+      "sha256": "dc89e2572764b5b3a5d4bff6148d049e095615834529685116ba194cbd818e66"
+    },
+    {
+      "path": "packages/adapters/src/portability/portability-service.ts",
+      "sha256": "c1d78fa149a37a0aa573c670421c1782f3b7f8d483d83737f618e0887c8e124b"
+    },
+    {
+      "path": "packages/adapters/src/portability/selfhost-protocol-quota.ts",
+      "sha256": "0fe070f4e609856886f3d8def97676a9abab027a51b9fa47cf019075942fe711"
+    },
+    {
+      "path": "packages/adapters/src/portability/temporary-budget.ts",
+      "sha256": "9b2054546dd61f7ece18e116fc73a06396dcfaf9db6d46f8606ceafa170f9225"
+    },
+    {
+      "path": "packages/adapters/src/portability/workspace-quota.ts",
+      "sha256": "d6f1463b560ccb1a5ce6439d5b9caafa37b093957b02f5cf6574539baf8e2e3b"
+    },
+    {
+      "path": "packages/contracts/src/config.ts",
+      "sha256": "3f981f728d3558afb9cbbb50e53a029a2cbe921c4d3aef504be5dc17f4452d7a"
+    },
+    {
+      "path": "packages/db/migrations/0049-free-quota-completion.sql",
+      "sha256": "47a99a6d51bb21da3d9c847c4d1cfea6b5843670acb47b94843f8357d0121e3a"
+    },
+    {
+      "path": "packages/domain/src/knowledge/service.ts",
+      "sha256": "a7cb307de9f60551691d08d22d5dec0bcb1d07a0e14b89a6fb7e709674cfa28a"
+    },
+    {
+      "path": "packages/domain/src/workspaces/service.ts",
+      "sha256": "9230c0dc145708928b8768785098a0d961f5d9133add224b30a9c31a480e885a"
+    },
+    {
+      "path": "scripts/operations/privacy-ownership.ts",
+      "sha256": "de5f837bf34b3a0975df7ade6f0da6bba170b53b8e8d8cb11705ffd2fe6fe7ce"
+    },
+    {
+      "path": "tests/e2e/knowledge.spec.ts",
+      "sha256": "5c80da04f7c0457b3daad69ca3dbcb0ca683bd6056734e0933d642c2f3cecc03"
+    },
+    {
+      "path": "tests/integration/free-quota-file-cleanup.test.ts",
+      "sha256": "4737f6d293d4c329f2b953357b8a2f2cfbec37d99f1a3994d4d3d22d8883fe48"
+    },
+    {
+      "path": "tests/integration/free-quota-gc.test.ts",
+      "sha256": "a272e68b467b8f9447edb0e9a4681bec45acd6180e9c066e22a5dc6ffcffeb89"
+    },
+    {
+      "path": "tests/integration/free-quota-hardening.test.ts",
+      "sha256": "fac0a0357b2932796230f3f97e316474a18c7963c9cd9a363b23fc35b2017c60"
+    },
+    {
+      "path": "tests/integration/free-quota-hooks.test.ts",
+      "sha256": "23f5fb6b59a2f08e4f8c77b502b58630c0b8e0db366971baee9195b0739fcddb"
+    },
+    {
+      "path": "tests/integration/integrations.test.ts",
+      "sha256": "790d0945488810ca3a232880e04fa89a0b4f4b6701cbff1c498dc634429922e5"
+    },
+    {
+      "path": "tests/integration/knowledge-api.test.ts",
+      "sha256": "cba01252ea5d948877e511264fa5a84af8413edf521da1d38df89be55e74d24b"
+    },
+    {
+      "path": "tests/integration/memberships.test.ts",
+      "sha256": "a79e51682063a1c0eb3a7ecb100f151a0612a6033700cfd552771445d9485b57"
+    },
+    {
+      "path": "tests/portability/export-service.integration.test.ts",
+      "sha256": "c821d2bfdd6db8f50ae4914b3d01d5fe4ea33401c3896f02c2147ea65234d734"
+    },
+    {
+      "path": "tests/portability/function-ownership.integration.test.ts",
+      "sha256": "d3590ce37419ea8b12bd13bd6a4d6711e5467c929680032e21ddc2c749f15012"
+    },
+    {
+      "path": "tests/portability/helpers/project-transfer-fixture.ts",
+      "sha256": "694dc3c43fc39b03583aff961096a7128b664b13eefadc8997c33ddc3ed8d449"
+    },
+    {
+      "path": "tests/portability/helpers/return-project-to-saas.ts",
+      "sha256": "7208ae55393bed84d9c6c0006c850d83a372c8893dc7224bdf93939900417adc"
+    },
+    {
+      "path": "tests/portability/import-core/admission.test.ts",
+      "sha256": "c21343ad93ace7a077ec476356844c00d5c96b77fbdb2e6fa43f592da6debd22"
+    },
+    {
+      "path": "tests/portability/import-core/quota-exclusion.test.ts",
+      "sha256": "613fd4bb8bed4719a711acfddd2c9b89fc7ced6232388261480dde5ae30ec1ea"
+    },
+    {
+      "path": "tests/portability/quota-factory.test.ts",
+      "sha256": "e08f9f820b721bf5937cfd5e4070d3cfee86df2b24b49512007624d7bcbec177"
+    },
+    {
+      "path": "tests/portability/selfhost-protocol-quota.integration.test.ts",
+      "sha256": "db3be0820f39821af3f8686bca2d1046211df079d744fb46fd82beabc5bce9b8"
+    },
+    {
+      "path": "tests/portability/selfhost-quota-adapter.integration.test.ts",
+      "sha256": "2e4cc2a5364fb2618c30a6474ed8ee6eefbf1e8e4cc9777d6f3936f1b8610205"
+    },
+    {
+      "path": "tests/portability/selfhost-quota-complete.integration.test.ts",
+      "sha256": "79bfffc9da87ef7039cdf609a2834ddbec87d5533078c4880b9c996b6a119d30"
+    },
+    {
+      "path": "tests/portability/temporary-budget.integration.test.ts",
+      "sha256": "784711d9e202d00a84319fbdb504539b9b04186105cfe4c7fb32abf01de30194"
+    },
+    {
+      "path": "tests/portability/temporary-budget.test.ts",
+      "sha256": "ba420739ae8a79d0205e3abe58f61a86f5c033f4fba8bf3e39dd24a5bb20bffd"
+    },
+    {
+      "path": "tests/portability/transfer-authority/local-roundtrip.test.ts",
+      "sha256": "02ad6d4e7b2f4cb66d6dda9832028d3d0797fb8f3842a150b0c70c62a5667e23"
+    }
+  ]
+}

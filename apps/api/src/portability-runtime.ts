@@ -13,7 +13,7 @@ import {
 import { LocalTombstoneStore } from "../../../packages/adapters/src/privacy/tombstones.js";
 import { PortabilityService } from "../../../packages/adapters/src/portability/portability-service.js";
 import { PortabilityUploadStore } from "../../../packages/adapters/src/portability/upload-store.js";
-import { SelfhostProtocolQuota } from "../../../packages/adapters/src/portability/selfhost-protocol-quota.js";
+import { createPortabilityQuota } from "../../../packages/adapters/src/portability/workspace-quota.js";
 import { RemoteTransferEnrollmentService } from "../../../packages/adapters/src/portability/transfer/enrollment.js";
 import { CompositeStoragePort } from "../../../packages/adapters/src/storage/portability-spool.js";
 import type { PrivacyRuntime } from "./privacy-runtime.js";
@@ -42,7 +42,7 @@ export function createPortabilityRuntime(
   const journalConfig = config.privacyJournal;
   if (journalConfig === undefined || !(storage instanceof CompositeStoragePort))
     return undefined;
-  const quota = new SelfhostProtocolQuota();
+  const quota = createPortabilityQuota();
   const journal =
     transfer.journal ??
     new LocalTombstoneStore({

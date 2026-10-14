@@ -415,7 +415,7 @@ test("malformed quota dimensions are rejected with 22023", async () => {
   });
 }, 120_000);
 
-test("preview allows self-host technical limits and refuses saas", async () => {
+test("preview allows self-host technical limits and free SaaS caps", async () => {
   await useDatabase(async (db) => {
     const actor = (await db.member("owner")).actor;
     await configureBudget(db, actor.workspaceId, Number(MAX_TEMP));
@@ -452,15 +452,34 @@ test("preview allows self-host technical limits and refuses saas", async () => {
         WHERE workspace_id = $1::uuid AND user_id = $2 AND state = 'active' AND role = 'owner'`,
       [saasId, actor.userId],
     );
-    await expectDeniedPreview(
-      db,
-      {
-        workspaceId: saasId,
-        membershipId: member.rows[0]!.id,
-        userId: member.rows[0]!.user_id,
-      },
-      uploadDimensions("1"),
-    );
+    const saasActor = {
+      workspaceId: saasId,
+      membershipId: member.rows[0]!.id,
+      userId: member.rows[0]!.user_id,
+    };
+    expect(await preview(db, saasActor, uploadDimensions("1"))).toEqual({
+      allowed: true,
+      violations: [],
+    });
+    expect(
+      await preview(db, saasActor, {
+        ...importDimensions("1"),
+        sites: 1,
+        invitations: 1,
+      }),
+    ).toEqual({ allowed: true, violations: [] });
+    const extraSite = await preview(db, saasActor, {
+      ...importDimensions("1"),
+      sites: 2,
+    });
+    expect(extraSite.allowed).toBe(false);
+    expect(extraSite.violations).toContain("sites");
+    const extraStaff = await preview(db, saasActor, {
+      ...importDimensions("1"),
+      invitations: 2,
+    });
+    expect(extraStaff.allowed).toBe(false);
+    expect(extraStaff.violations).toContain("staff");
   });
 }, 120_000);
 

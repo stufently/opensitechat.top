@@ -12,6 +12,8 @@ const BYTE_CEILING = 10804527104n;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const CANONICAL_BYTES = /^(0|[1-9][0-9]*)$/;
+const QUOTA_EXCEEDED =
+  /^quota_exceeded:(sites|staff|storageBytes|knowledgeSources|knowledgeChunks|monthlyDialogs)$/;
 
 /**
  * Self-hosted protocol quota. The caller owns the tenant transaction.
@@ -271,6 +273,12 @@ function mapQuotaError(error: unknown): DomainError {
   if (code === "23505") return new DomainError(409, "PORTABILITY_CONFLICT");
   if (code === "P0001" && message.includes("insufficient_capacity")) {
     return new DomainError(429, "PORTABILITY_CAPACITY");
+  }
+  if (code === "P0001") {
+    const resource = QUOTA_EXCEEDED.exec(message)?.[1];
+    if (resource !== undefined) {
+      return new DomainError(429, "QUOTA_EXCEEDED", { resource });
+    }
   }
   if (code === "42501" && message.includes("workspace is not selfhosted"))
     return unavailable();
