@@ -1,6 +1,28 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { disconnectedFallback } from "./fallback.js";
 afterEach(() => vi.useRealTimers());
+test("operator fallback polls after500ms and recovery cancels pending work", async () => {
+  vi.useFakeTimers();
+  let ready = false,
+    reads = 0;
+  const fallback = disconnectedFallback(
+    async () => {
+      reads++;
+    },
+    () => ready,
+    () => true,
+    500,
+  );
+  fallback.start();
+  await vi.advanceTimersByTimeAsync(499);
+  expect(reads).toBe(0);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(reads).toBe(1);
+  ready = true;
+  fallback.stop();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(reads).toBe(1);
+});
 test("disconnect waits five seconds and recovery cancels the disconnected fallback", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(3000);

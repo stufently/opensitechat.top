@@ -2,6 +2,7 @@ export function disconnectedFallback(
   read: () => Promise<void>,
   ready: () => boolean,
   alive = () => true,
+  intervalMs = 5000,
 ) {
   let timer: ReturnType<typeof setTimeout> | undefined,
     active = false,
@@ -16,7 +17,7 @@ export function disconnectedFallback(
         if (active && generation === epoch && !ready() && alive())
           schedule(epoch);
       }
-    }, 5000);
+    }, intervalMs);
   }
   return {
     start() {

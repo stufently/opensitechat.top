@@ -422,5 +422,52 @@
       "bytes": 2947
     },
     "load_acceptance": "pending"
+  },
+  "operator_fallback": {
+    "red": {
+      "exit_code": 1,
+      "seconds": 13.16,
+      "counts": [
+        "1 failed"
+      ]
+    },
+    "stale_build_attempt": {
+      "exit_code": 1,
+      "seconds": 20.6,
+      "counts": [
+        "3 failed"
+      ]
+    },
+    "rebuilt_browser": {
+      "exit_code": 0,
+      "seconds": 20.63,
+      "counts": [
+        "3 passed"
+      ]
+    },
+    "unit": {
+      "argv": [
+        "bash",
+        "scripts/private-runtime.sh",
+        "node_modules/.bin/vitest",
+        "run",
+        "tests/load"
+      ],
+      "exit_code": 0,
+      "seconds": 1.31,
+      "summary": [
+        "Test Files  5 passed (5)",
+        "Tests  19 passed (19)",
+        "Duration  896ms (tests 36%, import 31%, transform 24%, worker 8%)"
+      ]
+    },
+    "agy": {
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 30.6,
+      "bytes": 3312
+    },
+    "actual_proxy_deployed": false,
+    "load_acceptance": "pending"
   }
 }

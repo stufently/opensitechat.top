@@ -979,7 +979,7 @@ function ConversationView({
       if (gen !== historyGen.current) throw abortError();
       return page;
     },
-    refetchInterval: connection ? false : 5000,
+    refetchInterval: connection ? false : 500,
   });
   useEffect(() => {
     sessionStorage.setItem(

@@ -16,6 +16,7 @@ import { assess } from "./assessment.ts";
 import { disconnectedFallback } from "./fallback.ts";
 import { messageTiming } from "./timing.ts";
 import { coalescedRead } from "./coalesced-read.ts";
+import { replicaRead } from "./replica-read.ts";
 const duration = Number(process.env.LOAD_SECONDS ?? 60),
   full = process.env.LOAD_PROFILE === "full";
 const profiling = process.env.LOAD_DIAGNOSTICS === "1";
@@ -184,15 +185,16 @@ async function catchUpOnce(state) {
         : `/api/v1/widget/conversations/${v.conversationId}/events`;
     let more = true;
     while (more) {
-      const response = await fetchJSON(
-        bases[state.replica],
-        `${path}?cursor=${state.cursor}`,
-        {
-          headers: state.staff
-            ? memberHeaders(fixture.owners[v.ownerIndex])
-            : visitorHeaders(v),
-        },
+      const { value: response, replica: servingReplica } = await replicaRead(
+        state.httpReplica ?? state.replica,
+        (replica) =>
+          fetchJSON(bases[replica], `${path}?cursor=${state.cursor}`, {
+            headers: state.staff
+              ? memberHeaders(fixture.owners[v.ownerIndex])
+              : visitorHeaders(v),
+          }),
       );
+      state.httpReplica = servingReplica;
       for (const event of response.items) {
         const message = event.payload?.message,
           entry = message ? ledger.get(message.client_message_id) : undefined;
@@ -213,7 +215,7 @@ async function catchUpOnce(state) {
             message_id: message.id,
             delivery_ms: elapsed,
             method: "authoritative_http",
-            replica: state.replica,
+            replica: servingReplica,
           });
         }
         if (
@@ -238,7 +240,7 @@ async function catchUpOnce(state) {
             message_id: message.id,
             delivery_ms: elapsed,
             method: "authoritative_http",
-            replica: state.replica,
+            replica: servingReplica,
           });
         }
       }
@@ -319,7 +321,7 @@ async function openSocket(state) {
     });
     state.ready = false;
     if (!stopping) {
-      if (!state.staff) state.fallback.start();
+      state.fallback.start();
       setTimeout(() => openSocket(state).catch(() => {}), 2500);
     }
   });
@@ -661,6 +663,7 @@ try {
         () => catchUp(state),
         () => state.ready,
         () => !stopping,
+        staff ? 500 : 5000,
       );
       sockets.push(state);
       if (staff) staffConversations.add(v.conversationId);
