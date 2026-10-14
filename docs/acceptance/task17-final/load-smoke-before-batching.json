@@ -1,0 +1,40 @@
+{
+  "pass": false,
+  "failures": [
+    "ack_p95_threshold",
+    "delivery_p95_threshold",
+    "staff_delivery_p95_threshold",
+    "queue_start_threshold",
+    "offered_load_not_completed",
+    "socket_profile_not_restored",
+    "socket_recovery_bound",
+    "missing_disruption"
+  ],
+  "ackP95": 2584,
+  "deliveryP95": 4589,
+  "staffDeliveryP95": 114982,
+  "jobStartMax": 11089,
+  "scheduled": 3600,
+  "acknowledged": 3600,
+  "delivered": 3600,
+  "queue_jobs_started": 3600,
+  "sockets": {
+    "visitor": 0,
+    "staff": 0,
+    "outsideFaultVisitor": 0,
+    "outsideFaultStaff": 0,
+    "recovery_ms": null,
+    "recovery_failed": true,
+    "final": {
+      "visitor": 195,
+      "staff": 9
+    }
+  },
+  "imports": 79,
+  "fakeAI": 55,
+  "disruptions": {
+    "api": false,
+    "worker": true,
+    "listen": false
+  }
+}

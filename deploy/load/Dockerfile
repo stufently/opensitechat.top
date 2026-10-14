@@ -1,5 +1,6 @@
 # This local-only image tag is verified against its immutable image ID by test-load.sh.
-FROM opensitechat-load-runtime:20261011-f9b2816271ef AS runtime
+ARG LOAD_RUNTIME_IMAGE
+FROM ${LOAD_RUNTIME_IMAGE} AS runtime
 FROM pgvector/pgvector@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d
 ENV TMPDIR=/var/tmp NODE_ENV=production
 WORKDIR /app

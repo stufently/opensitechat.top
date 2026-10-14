@@ -1,5 +1,5 @@
 {
-  "status": "local_functional_checks_passed_load_pending",
+  "status": "schema51_full_backend_passed_load_pending",
   "backend": {
     "argv": [
       "bash",
@@ -122,8 +122,59 @@
     "seconds": 39.58,
     "bytes": 4690
   },
-  "final_source_inputs": 524,
+  "final_source_inputs": 526,
   "full_load": "pending",
   "application_personal_profiles_deployed": false,
-  "paid_billing_deferred": true
+  "paid_billing_deferred": true,
+  "backend_schema51": {
+    "argv": [
+      "bash",
+      "scripts/private-runtime.sh",
+      "node_modules/.bin/vitest",
+      "run"
+    ],
+    "exit_code": 0,
+    "seconds": 1198.51,
+    "summary": [
+      "Test Files  181 passed (181)",
+      "Tests  1107 passed (1107)",
+      "Duration  1198.09s (tests 86%, import 13%)"
+    ]
+  },
+  "physical_pitr_schema51": {
+    "schema": 1,
+    "pass": true,
+    "measured_local_only": true,
+    "target_marker_included": true,
+    "later_marker_excluded": true,
+    "deletion_replayed": true,
+    "transfer_fence_replayed": true,
+    "pending_privacy_jobs": 0,
+    "timings": {
+      "basebackup_seconds": 0.36,
+      "forced_archive_seconds": 0.1,
+      "physical_recovery_seconds": 0.65,
+      "recovery_and_current_journal_replay_seconds": 1.149,
+      "complete_drill_seconds": 4.636
+    }
+  },
+  "privacy_batch_timings": {
+    "scope_count": 2000,
+    "samples_ms": {
+      "privacy_live_scopes_legacy_test": [
+        145.51525600000014,
+        146.55890999999974,
+        146.01222199999984,
+        146.68153100000018,
+        144.0846889999998
+      ],
+      "privacy_live_scopes": [
+        40.01090699999986,
+        36.75883299999987,
+        36.185537000000295,
+        37.469710999999734,
+        37.32960899999989
+      ]
+    }
+  }
 }

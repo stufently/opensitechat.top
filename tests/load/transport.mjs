@@ -256,7 +256,13 @@ async function openSocket(state) {
   );
   state.ws = ws;
   ws.on("error", () => {});
-  ws.on("close", () => {
+  ws.on("close", (code) => {
+    raw("faults", {
+      time: Date.now(),
+      kind: "socket_closed",
+      staff: state.staff,
+      close_code: code,
+    });
     state.ready = false;
     if (!stopping) {
       if (!state.staff) state.fallback.start();
@@ -594,6 +600,11 @@ try {
     await delay(250);
   const initialVisitor = sockets.filter((x) => !x.staff && x.ready).length,
     initialStaff = sockets.filter((x) => x.staff && x.ready).length;
+  record({
+    stage: "initial_socket_profile",
+    visitor: initialVisitor,
+    staff: initialStaff,
+  });
   if (initialVisitor !== 1000 || initialStaff !== 50)
     throw new Error("Authenticated socket profile was not reached");
   started = Date.now();

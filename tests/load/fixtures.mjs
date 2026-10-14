@@ -54,9 +54,23 @@ export async function seed(c, record) {
           [workspace, site.id],
         )
       ).rows;
+      // Bulk fixtures preserve the current version/provenance invariants.
+      // Chunks are indexed while their immutable source version is not ready.
       await root.query(
-        "INSERT INTO knowledge_chunks(workspace_id,site_id,source_id,source_version,ordinal,body)SELECT $1,$2,s.id,s.version,i,left(repeat('Support hours Monday Friday UTC. ',200),4000)FROM knowledge_sources s CROSS JOIN generate_series(0,24)i WHERE s.site_id=$2",
-        [workspace, site.id],
+        "INSERT INTO knowledge_source_versions(workspace_id,site_id,source_id,version,title,body,locale,content_hash,state) SELECT workspace_id,site_id,id,version,title,body,locale,encode(digest(body,'sha256'),'hex'),'indexing' FROM knowledge_sources WHERE site_id=$1",
+        [site.id],
+      );
+      await root.query(
+        "INSERT INTO knowledge_chunks(workspace_id,site_id,source_id,source_version_id,source_version,ordinal,body,locale) SELECT s.workspace_id,s.site_id,s.id,v.id,v.version,i,left(repeat('Support hours Monday Friday UTC. ',200),4000),v.locale FROM knowledge_sources s JOIN knowledge_source_versions v ON v.workspace_id=s.workspace_id AND v.site_id=s.site_id AND v.source_id=s.id CROSS JOIN generate_series(0,24)i WHERE s.site_id=$1",
+        [site.id],
+      );
+      await root.query(
+        "UPDATE knowledge_source_versions SET state='ready' WHERE site_id=$1",
+        [site.id],
+      );
+      await root.query(
+        "UPDATE knowledge_sources s SET current_version_id=v.id,draft_version_id=v.id FROM knowledge_source_versions v WHERE v.workspace_id=s.workspace_id AND v.site_id=s.site_id AND v.source_id=s.id AND s.site_id=$1",
+        [site.id],
       );
       owners.push({
         workspaceId: workspace,
