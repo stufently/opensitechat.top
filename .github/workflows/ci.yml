@@ -1,0 +1,281 @@
+name: ci
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TMPDIR: /var/tmp
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+jobs:
+  backend:
+    name: types lint build database tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          version: 12.11.2
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+
+      - name: Install
+        run: |
+          umask 077
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: |
+          umask 077
+          set -euo pipefail
+          pnpm typecheck
+
+      - name: Lint
+        run: |
+          umask 077
+          set -euo pipefail
+          pnpm lint
+
+      - name: Build
+        run: |
+          umask 077
+          set -euo pipefail
+          pnpm build
+
+      - name: Start owned test database
+        run: |
+          umask 077
+          set -euo pipefail
+          pnpm test:db
+
+      - name: Test
+        run: |
+          umask 077
+          set -euo pipefail
+          pnpm test
+
+      - name: Upload nonsensitive build output
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-dist
+          path: dist
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Remove owned test database
+        if: always()
+        run: |
+          umask 077
+          set -euo pipefail
+          name=opensitechat-test-db
+          if ! docker container inspect "$name" >/dev/null 2>&1; then
+            exit 0
+          fi
+          purpose=$(docker container inspect --format '{{index .Config.Labels "opensitechat.purpose"}}' "$name")
+          if [ "$purpose" != testing ]; then
+            echo "refusing to remove ${name}: label opensitechat.purpose=${purpose}" >&2
+            exit 1
+          fi
+          docker rm -f "$name"
+
+  browser:
+    name: browser engines
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          version: 12.11.2
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+
+      - name: Install
+        run: |
+          umask 077
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+
+      - name: Build
+        run: |
+          umask 077
+          set -euo pipefail
+          pnpm build
+
+      - name: Start owned test database
+        run: |
+          umask 077
+          set -euo pipefail
+          pnpm test:db
+
+      - name: Install Playwright browsers
+        run: |
+          umask 077
+          set -euo pipefail
+          pnpm exec playwright install --with-deps chromium firefox webkit
+
+      - name: Browser tests
+        run: |
+          umask 077
+          set -euo pipefail
+          pnpm test:e2e
+
+      - name: Remove owned test database
+        if: always()
+        run: |
+          umask 077
+          set -euo pipefail
+          name=opensitechat-test-db
+          if ! docker container inspect "$name" >/dev/null 2>&1; then
+            exit 0
+          fi
+          purpose=$(docker container inspect --format '{{index .Config.Labels "opensitechat.purpose"}}' "$name")
+          if [ "$purpose" != testing ]; then
+            echo "refusing to remove ${name}: label opensitechat.purpose=${purpose}" >&2
+            exit 1
+          fi
+          docker rm -f "$name"
+
+  s3:
+    name: real isolated MinIO
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          version: 12.11.2
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+
+      - name: Install
+        run: |
+          umask 077
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: |
+          umask 077
+          set -euo pipefail
+          pnpm typecheck
+
+      - name: Lint
+        run: |
+          umask 077
+          set -euo pipefail
+          pnpm lint
+
+      - name: Build
+        run: |
+          umask 077
+          set -euo pipefail
+          pnpm build
+
+      - name: Start owned test database
+        run: |
+          umask 077
+          set -euo pipefail
+          pnpm test:db
+
+      - name: Real S3 tests
+        run: |
+          umask 077
+          set -euo pipefail
+          docker pull minio/minio@sha256:a16cad481969d7ddb6fcd2f1c58284af3d1266190b9bedc3ef0801aeb05a93a9
+          python3 scripts/test-s3.py \
+            tests/integration/attachments.test.ts \
+            tests/integration/privacy-purge.test.ts \
+            tests/portability/export-publisher.integration.test.ts
+
+      - name: Remove owned test database
+        if: always()
+        run: |
+          umask 077
+          set -euo pipefail
+          name=opensitechat-test-db
+          if ! docker container inspect "$name" >/dev/null 2>&1; then
+            exit 0
+          fi
+          purpose=$(docker container inspect --format '{{index .Config.Labels "opensitechat.purpose"}}' "$name")
+          if [ "$purpose" != testing ]; then
+            echo "refusing to remove ${name}: label opensitechat.purpose=${purpose}" >&2
+            exit 1
+          fi
+          docker rm -f "$name"
+
+  images:
+    name: local runtime and operations images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build local images
+        run: |
+          umask 077
+          set -euo pipefail
+          docker build --file Dockerfile --target runtime --tag opensitechat:ci .
+          docker build --file Dockerfile --target operations --tag operations:ci .
+
+      - name: Inspect runtime without starting it
+        run: |
+          umask 077
+          set -euo pipefail
+          user=$(docker image inspect --format '{{.Config.User}}' opensitechat:ci)
+          if [ "$user" != node ]; then
+            echo "runtime user is ${user}" >&2
+            exit 1
+          fi
+          docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' opensitechat:ci | grep -qx 'TMPDIR=/var/tmp'
+          docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' operations:ci | grep -qx 'TMPDIR=/var/tmp'
+          entrypoint=$(docker image inspect --format '{{json .Config.Entrypoint}}' opensitechat:ci)
+          if [ "$entrypoint" != null ]; then
+            echo "runtime entrypoint is ${entrypoint}" >&2
+            exit 1
+          fi
