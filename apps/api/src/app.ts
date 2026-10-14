@@ -1,3 +1,6 @@
+import { registerOnboarding } from "./routes/onboarding.js";
+import type { DomainProofPort } from "../../../packages/domain/src/ports/domain-proof.js";
+import { validateTrustedProxyCidrs } from "./plugins/rate-limit.js";
 import { configurePortabilityTemporaryBudget } from "../../../packages/adapters/src/portability/temporary-budget.js";
 import { registerPortability } from "./routes/portability.js";
 import { registerPortabilityTransfer } from "./routes/portability-transfer.js";
@@ -66,6 +69,7 @@ export async function buildApp(
   providers: Map<string, AIProvider> = createCLIProviders(config),
   mailAdapter: VisitorMailAdapter | undefined = createSMTPVisitorMail(config),
   options: {
+    domainProof?: DomainProofPort;
     webhookPort?: WebhookPort;
     realtimeChat?: ConversationsService;
     storage?: StoragePort;
@@ -73,6 +77,7 @@ export async function buildApp(
     transferHttps?: SafeTransferHttps;
   } = {},
 ) {
+  validateTrustedProxyCidrs(config.trustedProxyCidrs ?? []);
   const app = Fastify({
     logger: config.log
       ? {
@@ -148,6 +153,13 @@ export async function buildApp(
     const e = error as Error & { validation?: unknown };
     const status =
       error instanceof DomainError ? error.status : e.validation ? 400 : 500;
+    if (
+      error instanceof DomainError &&
+      status === 429 &&
+      error.details &&
+      typeof error.details.retry_after_seconds === "number"
+    )
+      reply.header("retry-after", String(error.details.retry_after_seconds));
     reply.code(status).send({
       error: {
         code:
@@ -291,6 +303,7 @@ export async function buildApp(
       authPool,
       portability?.transfers,
     );
+    registerOnboarding(app, config, auth, authPool, pool, options.domainProof);
     await registerAdministration(app, auth, authPool, pool, config);
     await registerGovernance(app, config, auth, authPool, pool);
     const attachments = await registerAttachments(

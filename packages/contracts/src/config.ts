@@ -134,6 +134,7 @@ export const ConfigSchema = Type.Object({
   port: Type.Integer({ minimum: 1, maximum: 65535 }),
   log: Type.Boolean(),
   signup: Type.Boolean(),
+  trustedProxyCidrs: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
   smtpUrl: Type.Optional(Type.String()),
   fromEmail: Type.String(),
   pushVapid: Type.Optional(
@@ -512,6 +513,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     port: Number(env.PORT ?? 4000),
     log: env.LOG_LEVEL !== "silent",
     signup: env.APP_MODE === "saas",
+    trustedProxyCidrs: env.TRUSTED_PROXY_CIDRS
+      ? env.TRUSTED_PROXY_CIDRS.split(",").map((value) => value.trim())
+      : [],
     smtpUrl: env.SMTP_URL,
     fromEmail: env.FROM_EMAIL ?? "OpenSiteChat <noreply@localhost>",
     pushVapid:

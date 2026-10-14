@@ -56,12 +56,14 @@ Complete after the owner resumed work. Additive0049 delivered with trusted Free 
 
 ## 16 — Free cloud onboarding and abuse
 
-- [ ] Review/fix private draft and renumber to0050: tenant-bound maintenance, workspace-first lock order, verified global email before provisioning, pending/active gate separate from privacy lifecycle.
-- [ ] Implement DNS/file proof adapters through safe network primitives; exact origin, one-use30-minute challenge, fresh Admin and atomic activation/revoke.
-- [ ] Apply gate checks to all visitor bootstrap/config/HTTP/realtime/message paths; revocation closes access immediately.
-- [ ] Use validated trusted-proxy resolution and shared two-API HMAC-IP rate counters with24-hour metadata TTL; sessions30/10min/IP/site, conversations10/hour/IP/site and3/hour/visitor, site60/min, messages20/min/session burst5.
-- [ ] Complete signup→site→proof→snippet→test EN/RU UI and deployment configuration, including actual S3 paths. Application AI stays unavailable without its separately configured server profile.
-- [ ] Verify spoofed XFF, abuse before quota consumption, no raw-IP retention, owner isolation, email/proof expiry/replay, two-API concurrency and browser onboarding.
+Implemented and locally verified; [evidence](../../acceptance/task16-free-saas/report.md). Full1104-test run plus separately reported added email-expiry test,24browser cases and44realS3 cases. Final Grok review is still a Task17 gate; Task16 review timeouts are not counted as completed reviews.
+
+- [x] Review/fix private draft and renumber to0050: tenant-bound maintenance, workspace-first lock order, verified global email before provisioning, pending/active gate separate from privacy lifecycle.
+- [x] Implement DNS/file proof adapters through safe network primitives; exact origin, one-use30-minute challenge, fresh Admin and atomic activation/revoke.
+- [x] Apply gate checks to all visitor bootstrap/config/HTTP/realtime/message paths; revocation closes access immediately.
+- [x] Use validated trusted-proxy resolution and shared two-API HMAC-IP rate counters with24-hour metadata TTL; sessions30/10min/IP/site, conversations10/hour/IP/site and3/hour/visitor, site60/min, messages20/min/session burst5.
+- [x] Complete signup→site→proof→snippet→test EN/RU UI and deployment configuration, including actual S3 paths. Application AI stays unavailable without its separately configured server profile.
+- [x] Verify spoofed XFF, abuse before quota consumption, no raw-IP retention, owner isolation, email/proof expiry/replay, two-API concurrency and browser onboarding.
 
 ## 17 — Final project acceptance
 

@@ -268,6 +268,9 @@ test("the same requested maximum replays one cap and a different maximum conflic
 test("a SaaS up-to honors the shared technical budget", async () => {
   await useDatabase(async (db) => {
     const owner = (await db.member("owner")).actor;
+    await db.root.query('UPDATE "user" SET "emailVerified"=true WHERE id=$1', [
+      owner.userId,
+    ]);
     const created = await db.auth.query<{ id: string }>(
       "SELECT create_workspace($1, $2, 'saas') AS id",
       [owner.userId, "Quota SaaS"],

@@ -1,3 +1,4 @@
+import { FreeSignup, CreateCloudWorkspace, DomainSetup } from "./onboarding.js";
 import { StrictMode, useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -217,6 +218,14 @@ function Auth({
   inviteToken?: string;
 }) {
   const { t } = useTranslation();
+  const [signup, setSignup] = useState(false);
+  const onboarding = useQuery({
+    queryKey: ["onboarding"],
+    queryFn: () =>
+      api<{ enabled: boolean; email_configured: boolean }>(
+        "/api/v1/onboarding",
+      ),
+  });
   const [challenge, setChallenge] = useState(false);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState<unknown>();
@@ -274,7 +283,9 @@ function Auth({
         <div className="auth-top">
           <Language />
         </div>
-        {challenge ? (
+        {signup ? (
+          <FreeSignup onBack={() => setSignup(false)} />
+        ) : challenge ? (
           <FactorChallenge
             onSuccess={async () => {
               await client.invalidateQueries({ queryKey: ["session"] });
@@ -341,6 +352,13 @@ function Auth({
               />
             </label>
             <ErrorNotice error={error} />
+            {!setup &&
+              onboarding.data?.enabled &&
+              onboarding.data.email_configured && (
+                <button type="button" onClick={() => setSignup(true)}>
+                  {t("createAccount")}
+                </button>
+              )}
             <button
               type="submit"
               className="primary"
@@ -410,7 +428,11 @@ function Shell({ user }: { user: { name: string; email: string } }) {
     return (
       <main className="loading">
         <ErrorNotice error={workspaces.error} />
-        {t("loading")}
+        {workspaces.isLoading ? (
+          t("loading")
+        ) : (
+          <CreateCloudWorkspace onCreated={() => void workspaces.refetch()} />
+        )}
       </main>
     );
   return (
@@ -1644,7 +1666,10 @@ function Sites({ workspace: w }: { workspace: Workspace }) {
               {t(copied === site.id ? "copied" : "copy")}
             </button>
             {w.role !== "agent" && (
-              <EngagementEditor workspaceId={w.id} siteId={site.id} />
+              <>
+                <DomainSetup workspaceId={w.id} siteId={site.id} />
+                <EngagementEditor workspaceId={w.id} siteId={site.id} />
+              </>
             )}
           </article>
         );

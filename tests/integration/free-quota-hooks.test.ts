@@ -1,3 +1,4 @@
+import { verifySaaSFixtureOrigin } from "../fixtures/verified-saas-origin.js";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { withTenant } from "../../packages/db/src/tenant-transaction.js";
@@ -18,12 +19,18 @@ async function fixture() {
   ]);
   const site = await new WorkspacesService(db.pool).createSite(owner, {
     name: "Hooks",
-    origin: "http://localhost:5173",
+    origin: "https://quota-hooks.example.test",
   });
+  await verifySaaSFixtureOrigin(
+    db,
+    owner,
+    site.id,
+    "https://quota-hooks.example.test",
+  );
   const identity = new VisitorService(db.pool, db.auth, db.config);
   const session = await identity.createSession(
     site.public_key,
-    "http://localhost:5173",
+    "https://quota-hooks.example.test",
   );
   const visitor = await identity.authenticate(session.token);
   const chat = new ConversationsService(db.pool);
@@ -62,7 +69,7 @@ test("canonical create replay and open replies succeed at 500; a rejected new co
   ).resolves.toHaveProperty("message.id");
   const otherSession = await f.identity.createSession(
     f.site.public_key,
-    "http://localhost:5173",
+    "https://quota-hooks.example.test",
   );
   const other = await f.identity.authenticate(otherSession.token);
   const before = (
@@ -176,8 +183,12 @@ test("a previous UTC month's expired grace cannot block replies or a new month's
     }),
   ).resolves.toHaveProperty("message.id");
   const other = await f.identity.authenticate(
-    (await f.identity.createSession(f.site.public_key, "http://localhost:5173"))
-      .token,
+    (
+      await f.identity.createSession(
+        f.site.public_key,
+        "https://quota-hooks.example.test",
+      )
+    ).token,
   );
   await expect(
     f.chat.createConversation(

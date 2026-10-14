@@ -196,6 +196,11 @@ export async function withPublishedTransfer(
     await seedBlob(db, storage, seeded);
     await releaseSeededJob(db, seeded);
     if (options.preserveOwner) {
+      if (options.targetMode === "saas")
+        await db.root.query(
+          'UPDATE "user" SET "emailVerified"=true WHERE id=$1',
+          [actor.userId],
+        );
       await new WorkspacesService(db.pool).invite(
         { ...actor, kind: "member", role: "owner" },
         { email: `transfer-${randomUUID()}@example.test`, role: "agent" },

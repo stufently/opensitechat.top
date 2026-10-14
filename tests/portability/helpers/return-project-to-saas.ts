@@ -107,6 +107,10 @@ export async function returnProjectToSaaS({
   expect(sourceFiles).toBeGreaterThan(0);
   expect(sourceMonths.length).toBeGreaterThan(0);
 
+  // This positive SaaS return fixture represents an already verified global account.
+  await f.db.root.query('UPDATE "user" SET "emailVerified"=true WHERE id=$1', [
+    source.userId,
+  ]);
   const workspaceId = (
     await f.db.auth.query("SELECT create_workspace($1,$2,$3) AS id", [
       source.userId,

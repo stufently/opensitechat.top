@@ -1,0 +1,95 @@
+[
+  {
+    "command": [
+      "pnpm",
+      "typecheck"
+    ],
+    "exit_code": 0,
+    "seconds": 1.6
+  },
+  {
+    "command": [
+      "pnpm",
+      "lint"
+    ],
+    "exit_code": 0,
+    "seconds": 0.45
+  },
+  {
+    "command": [
+      "pnpm",
+      "build"
+    ],
+    "exit_code": 0,
+    "seconds": 1.43
+  },
+  {
+    "argv": [
+      "bash",
+      "scripts/private-runtime.sh",
+      "node_modules/.bin/vitest",
+      "run"
+    ],
+    "exit_code": 0,
+    "seconds": 828.26,
+    "summary": [
+      "Test Files  179 passed (179)",
+      "Tests  1104 passed (1104)",
+      "Duration  827.92s (tests 86%, import 14%)"
+    ]
+  },
+  {
+    "argv": [
+      "bash",
+      "scripts/private-runtime.sh",
+      "node_modules/.bin/vitest",
+      "run",
+      "tests/integration/onboarding-api.test.ts"
+    ],
+    "exit_code": 0,
+    "seconds": 6.54,
+    "summary": [
+      "Test Files  1 passed (1)",
+      "Tests  4 passed (4)",
+      "Duration  6.12s (tests 59%, import 24%, transform 17%)"
+    ]
+  },
+  {
+    "exit_code": 0,
+    "seconds": 75.8,
+    "counts": [
+      "24 passed"
+    ]
+  },
+  {
+    "command": [
+      "python3",
+      "scripts/test-s3.py",
+      "tests/integration/attachments.test.ts",
+      "tests/integration/privacy-purge.test.ts",
+      "tests/portability/export-publisher.integration.test.ts"
+    ],
+    "exit_code": 0,
+    "seconds": 85.25,
+    "test_files": 3,
+    "tests_passed": 44,
+    "backend": "real isolated MinIO",
+    "image_digest": "sha256:a16cad481969d7ddb6fcd2f1c58284af3d1266190b9bedc3ef0801aeb05a93a9"
+  },
+  {
+    "command": [
+      "pnpm",
+      "typecheck"
+    ],
+    "exit_code": 0,
+    "seconds": 2.54
+  },
+  {
+    "command": [
+      "pnpm",
+      "lint"
+    ],
+    "exit_code": 0,
+    "seconds": 0.48
+  }
+]

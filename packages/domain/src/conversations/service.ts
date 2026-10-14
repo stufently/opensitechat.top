@@ -1,3 +1,4 @@
+import { AbuseAdmission } from "../sites/abuse.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import {
@@ -43,6 +44,17 @@ const scope = (actor: Actor) =>
     : `member:${actor.membershipId}`;
 const hash = (input: unknown) =>
   createHash("sha256").update(JSON.stringify(input)).digest("hex");
+const admissionAttempt = (
+  actor: Actor,
+  command: string,
+  key: string,
+  conversation = "",
+) => {
+  const h = createHash("sha256")
+    .update(`${scope(actor)}:${command}:${conversation}:${key}`)
+    .digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+};
 const messageHash = (input: MessageInput) =>
   hash({
     body: input.body,
@@ -81,6 +93,7 @@ export class ConversationsService {
   constructor(
     private pool: Pool,
     private privacy?: { hashingKey: string },
+    private admission?: { hashingKey: string },
   ) {}
 
   private transaction<T>(
@@ -357,6 +370,7 @@ export class ConversationsService {
     actor: Actor,
     input: { first_message: MessageInput },
     key: string,
+    context?: { clientIp: string; origin?: string },
   ) {
     if (actor.kind !== "visitor") throw new DomainError(403, "FORBIDDEN");
     return this.transaction(
@@ -397,6 +411,23 @@ export class ConversationsService {
           if (!message) throw new DomainError(410, "CONTENT_DELETED");
           message.attachments = await this.messageImages(tx, message.id);
           return { conversation: row, message };
+        }
+        if (this.admission) {
+          if (!context) throw new DomainError(400, "INVALID_CLIENT_IP");
+          const decision = await new AbuseAdmission(
+            this.pool,
+            this.admission.hashingKey,
+          ).checkInTransaction(tx, {
+            workspaceId: tx.workspaceId,
+            siteId: actor.siteId,
+            visitorId: actor.visitorId,
+            attemptId: admissionAttempt(actor, "conversation.create", key),
+            action: "conversation",
+            clientIp: context.clientIp,
+            origin: context.origin,
+          });
+          if (!decision.allowed)
+            throw new DomainError(429, "RATE_LIMITED", decision);
         }
         const active = (
           await tx.query(
@@ -445,7 +476,12 @@ export class ConversationsService {
     );
   }
 
-  async sendMessage(actor: Actor, id: string, input: MessageInput) {
+  async sendMessage(
+    actor: Actor,
+    id: string,
+    input: MessageInput,
+    context?: { origin?: string },
+  ) {
     return this.transaction(
       actor,
       async (tx, current) => {
@@ -474,6 +510,27 @@ export class ConversationsService {
           if (!message) throw new DomainError(410, "CONTENT_DELETED");
           message.attachments = await this.messageImages(tx, message.id);
           return { message, conversation: row };
+        }
+        if (this.admission && current.kind === "visitor") {
+          const decision = await new AbuseAdmission(
+            this.pool,
+            this.admission.hashingKey,
+          ).checkInTransaction(tx, {
+            workspaceId: tx.workspaceId,
+            siteId: current.siteId,
+            visitorId: current.visitorId,
+            sessionId: current.sessionId,
+            attemptId: admissionAttempt(
+              current,
+              "message.send",
+              input.client_message_id,
+              id,
+            ),
+            action: "message",
+            origin: context?.origin,
+          });
+          if (!decision.allowed)
+            throw new DomainError(429, "RATE_LIMITED", decision);
         }
         if (current.kind === "member")
           this.version(row, input.expected_version);

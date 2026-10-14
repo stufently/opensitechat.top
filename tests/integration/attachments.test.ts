@@ -7,7 +7,8 @@ import { WorkspacesService } from "../../packages/domain/src/workspaces/service.
 import { VisitorService } from "../../packages/domain/src/identity/visitor.js";
 import { ConversationsService } from "../../packages/domain/src/conversations/service.js";
 import { withTenant } from "../../packages/db/src/tenant-transaction.js";
-import { LocalStorage } from "../../packages/adapters/src/storage/local.js";
+import { fixtureStorage } from "../fixtures/storage.js";
+import type { StoragePort } from "../../packages/domain/src/ports/storage.js";
 import {
   AttachmentService,
   attachReadyImages,
@@ -17,11 +18,11 @@ const db = attachmentDatabase(),
   pool = db.pool,
   auth = db.auth,
   jobs = db.jobs;
-let directory: string, storage: LocalStorage, service: AttachmentService;
+let directory: string, storage: StoragePort, service: AttachmentService;
 beforeAll(async () => {
   await db.start();
   directory = await mkdtemp("/var/tmp/osc-attachment-test.");
-  storage = new LocalStorage(directory);
+  storage = await fixtureStorage(directory);
   service = new AttachmentService(pool, storage);
 });
 afterAll(async () => {

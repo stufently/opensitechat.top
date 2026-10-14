@@ -1,3 +1,4 @@
+import { startTLSMailbox } from "../fixtures/smtp-mailbox.js";
 import {
   startPortabilityBrowserAuthority,
   createPortabilityBrowserFixture,
@@ -214,6 +215,38 @@ const app = await buildApp(
   { webhookPort, transferHttps: portabilityAuthority.https },
 );
 await app.listen({ port: 6432, host: "127.0.0.1" });
+const cloudMailbox = await startTLSMailbox(6434);
+let domainProofToken = "";
+const cloudApp = await buildApp(
+  {
+    ...c,
+    publicUrl: "http://localhost:6442",
+    widgetUrl: "http://localhost:6442",
+    mode: "saas",
+    signup: true,
+    smtpUrl: "smtps://127.0.0.1:6434",
+  },
+  new Map(),
+  undefined,
+  {
+    domainProof: {
+      readTxt: async () => [domainProofToken],
+      readFile: async (url) => ({ text: domainProofToken, url }),
+    },
+  },
+);
+cloudApp.get<{ Querystring: { email: string } }>("/test/mail", async (req) => ({
+  url: cloudMailbox.verificationURL(req.query.email),
+}));
+cloudApp.post<{ Body: { token: string } }>(
+  "/test/domain-proof",
+  async (req) => {
+    domainProofToken = req.body.token;
+    return { ok: true };
+  },
+);
+await cloudApp.listen({ port: 6442, host: "127.0.0.1" });
+
 const portabilityWorker = startPortabilityWorker(
   portabilityRuntime.service,
   () => false,
@@ -910,6 +943,8 @@ for (const signal of ["SIGTERM", "SIGINT"] as const)
     await privacyWorker.stop();
     await attachmentWorker.stop();
     await privacyRuntime.stop();
+    await cloudApp.close();
+    await cloudMailbox.stop();
     await app.close();
     await attachmentTenant.end();
     await attachmentJobs.end();

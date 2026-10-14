@@ -1,4 +1,5 @@
-import { createHmac, randomBytes } from "node:crypto";
+import { AbuseAdmission } from "../sites/abuse.js";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import type { AppConfig } from "../../../contracts/src/config.js";
 import {
@@ -44,7 +45,12 @@ export class VisitorService {
       throw new DomainError(404, "SITE_UNAVAILABLE");
     return row;
   }
-  async createSession(key: string, origin: string, locale = "en") {
+  async createSession(
+    key: string,
+    origin: string,
+    locale = "en",
+    clientIp?: string,
+  ) {
     const site = await this.lookupSite(key, origin);
     const token = randomBytes(32).toString("base64url");
     return withTenant(this.pool, site.workspace_id, async (tx) => {
@@ -53,7 +59,7 @@ export class VisitorService {
       // Site SHARE already covers the visitors FK KEY SHARE, so the insert does not promote.
       const workspace = (
         await tx.query(
-          "SELECT id FROM workspaces WHERE id=$1 AND lifecycle='active' FOR SHARE",
+          `SELECT id FROM workspaces WHERE id=$1 AND lifecycle='active' FOR ${clientIp ? "UPDATE" : "SHARE"}`,
           [tx.workspaceId],
         )
       ).rows[0];
@@ -72,6 +78,30 @@ export class VisitorService {
         )
       ).rows[0];
       if (!freshOrigin) throw new DomainError(404, "SITE_UNAVAILABLE");
+      if (
+        !(
+          await tx.query(
+            "SELECT public.visitor_site_admitted($1,$2) AS admitted",
+            [site.id, origin],
+          )
+        ).rows[0]?.admitted
+      )
+        throw new DomainError(404, "SITE_UNAVAILABLE");
+      if (clientIp) {
+        const decision = await new AbuseAdmission(
+          this.pool,
+          this.config.hashingKey,
+        ).checkInTransaction(tx, {
+          workspaceId: tx.workspaceId,
+          siteId: site.id,
+          attemptId: randomUUID(),
+          action: "session",
+          clientIp,
+          origin,
+        });
+        if (!decision.allowed)
+          throw new DomainError(429, "RATE_LIMITED", decision);
+      }
       const visitor = (
         await tx.query(
           "INSERT INTO visitors(workspace_id,site_id)VALUES($1,$2)RETURNING id",
@@ -338,6 +368,15 @@ export async function assertVisitor(
     )
   ).rows[0];
   if (!session) throw new DomainError(401, "INVALID_SESSION");
+  if (
+    !(
+      await tx.query(
+        "SELECT public.visitor_site_admitted($1,NULL) AS admitted",
+        [actor.siteId],
+      )
+    ).rows[0]?.admitted
+  )
+    throw new DomainError(401, "INVALID_SESSION");
   await tx.query(
     "UPDATE visitor_sessions SET last_seen_at=now(),expires_at=LEAST(now()+interval'30 days',hard_expires_at)WHERE id=$1 AND last_seen_at<now()-interval'5 minutes'",
     [actor.sessionId],

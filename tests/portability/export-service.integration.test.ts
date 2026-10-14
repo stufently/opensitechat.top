@@ -269,6 +269,9 @@ test("denies an agent and a foreign member, and admits a bounded free SaaS expor
     );
     expect(await jobCount(db, seeded.workspaceId)).toBe(before);
     const owner = (await db.member("owner")).actor;
+    await db.root.query('UPDATE "user" SET "emailVerified"=true WHERE id=$1', [
+      owner.userId,
+    ]);
     const created = await db.auth.query<{ id: string }>(
       "SELECT create_workspace($1, $2, 'saas') AS id",
       [owner.userId, "Export SaaS"],

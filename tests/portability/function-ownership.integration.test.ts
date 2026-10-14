@@ -13,7 +13,7 @@ test("the released and portability capability owners match the trusted restore m
     const functions = await db.root.query<{ n: number }>(
       "SELECT count(*)::int AS n FROM pg_proc p JOIN pg_roles r ON r.oid=p.proowner JOIN pg_namespace s ON s.oid=p.pronamespace WHERE r.rolname='osc_privacy' AND s.nspname='public'",
     );
-    expect(functions.rows[0]?.n).toBe(179);
+    expect(functions.rows[0]?.n).toBe(188);
     await db.root.query(
       "ALTER FUNCTION public.portability_export_start(uuid,integer) OWNER TO CURRENT_USER",
     );

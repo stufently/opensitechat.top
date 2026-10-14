@@ -3,7 +3,7 @@ import { chmod, mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { withTenant } from "../../packages/db/src/tenant-transaction.js";
-import { LocalStorage } from "../../packages/adapters/src/storage/local.js";
+import { fixtureStorage } from "../fixtures/storage.js";
 import { PortabilityExportPublisher } from "../../packages/adapters/src/portability/export-publisher.js";
 import { PortabilityExportStore } from "../../packages/adapters/src/portability/export-store.js";
 import {
@@ -96,7 +96,7 @@ async function withHarness(
       await mkdir(primaryRoot, { mode: 0o700 });
       await mkdir(spoolRoot, { mode: 0o700 });
       const storage = new CompositeStoragePort({
-        primary: new LocalStorage(primaryRoot),
+        primary: await fixtureStorage(primaryRoot),
         spool: new PortabilitySpoolStorage({ root: spoolRoot }),
       });
       const prepared = await prepareExport(db, seeded);

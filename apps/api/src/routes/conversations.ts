@@ -1,3 +1,4 @@
+import { createAdmissionIpResolver } from "../plugins/rate-limit.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { Type, type Static } from "@sinclair/typebox";
 import type { Pool } from "pg";
@@ -76,8 +77,20 @@ export async function registerConversations(
   emailAvailable = false,
 ) {
   const visitors = new VisitorService(pool, authPool, c),
-    chat = new ConversationsService(pool, { hashingKey: c.hashingKey }),
+    chat = new ConversationsService(
+      pool,
+      { hashingKey: c.hashingKey },
+      { hashingKey: c.hashingKey },
+    ),
     inbox = new InboxService(pool, c.hashingKey);
+  const resolveIp = createAdmissionIpResolver(c.trustedProxyCidrs ?? []);
+  const clientIp = (req: FastifyRequest) =>
+    resolveIp(
+      req.raw.socket.remoteAddress ?? "",
+      typeof req.headers["x-forwarded-for"] === "string"
+        ? req.headers["x-forwarded-for"]
+        : undefined,
+    );
   const member = (req: FastifyRequest) =>
     getMember(
       auth,
@@ -128,6 +141,7 @@ export async function registerConversations(
             req.body.site_key,
             String(req.headers.origin ?? ""),
             req.body.locale,
+            clientIp(req),
           ),
         ),
   );
@@ -220,18 +234,23 @@ export async function registerConversations(
       reply
         .code(201)
         .send(
-          await chat.createConversation(await visitor(req), req.body, key(req)),
+          await chat.createConversation(
+            await visitor(req),
+            req.body,
+            key(req),
+            { clientIp: clientIp(req), origin: req.headers.origin },
+          ),
         ),
   );
   app.post<{ Params: { id: string }; Body: Static<typeof Message> }>(
     "/api/v1/widget/conversations/:id/messages",
     { schema: { params: WidgetParams, body: Message } },
     async (req, reply) =>
-      reply
-        .code(201)
-        .send(
-          await chat.sendMessage(await visitor(req), req.params.id, req.body),
-        ),
+      reply.code(201).send(
+        await chat.sendMessage(await visitor(req), req.params.id, req.body, {
+          origin: req.headers.origin,
+        }),
+      ),
   );
   app.get<{ Params: { id: string }; Querystring: { cursor?: string } }>(
     "/api/v1/widget/conversations/:id/events",

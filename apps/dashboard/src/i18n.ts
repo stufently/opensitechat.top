@@ -297,6 +297,32 @@ const en = {
   notifications: "Notifications",
   unknown: "Not provided",
   versionConflict: "This conversation changed. Refresh and try again.",
+  checkverificationemail:
+    "Check your inbox and verify this email address before signing in. This form does not sign you in.",
+  resendverification: "Resend verification email",
+  verificationemailsent:
+    "If the address can receive mail, a new verification message was requested.",
+  emptyworkspace:
+    "Cloud workspace creation is turned off on this installation. Ask an administrator for access to an existing workspace.",
+  issuedomainpassword: "Password to issue the domain proof",
+  verifydomainpassword: "Password to verify the domain",
+  revokedomainpassword: "Password to revoke the domain",
+  proofmethod: "Proof method",
+  proofdns: "DNS TXT record",
+  prooffile: "Verification file",
+  domainverified: "This website origin is verified.",
+  domainawaiting: "This website is waiting for domain verification.",
+  domaininstructions:
+    "The proof token is valid for 30 minutes and can be used once. Publish the exact TXT name or file URL, then verify the domain. This page does not treat the website as verified until verification succeeds.",
+  txtname: "TXT record name",
+  fileurl: "Verification file URL",
+  domaintoken: "Proof token",
+  domainexpires: "Token expires at {{time}}.",
+  openwebsite: "Open website",
+  testwidget: "Test widget",
+  issuechallenge: "Issue domain proof",
+  verifydomain: "Verify domain",
+  revokedomain: "Revoke domain",
 };
 const ru = {
   image: "Изображение",
@@ -593,6 +619,32 @@ const ru = {
   notifications: "Уведомления",
   unknown: "Не указано",
   versionConflict: "Диалог изменился. Обновите его и повторите действие.",
+  checkverificationemail:
+    "Проверьте почту и подтвердите адрес перед входом. Эта форма не выполняет вход.",
+  resendverification: "Отправить письмо ещё раз",
+  verificationemailsent:
+    "Если адрес может получать почту, запрошено новое письмо для подтверждения.",
+  emptyworkspace:
+    "Создание облачной команды на этой установке выключено. Попросите администратора открыть доступ к существующей команде.",
+  issuedomainpassword: "Пароль для выпуска доказательства домена",
+  verifydomainpassword: "Пароль для проверки домена",
+  revokedomainpassword: "Пароль для отзыва домена",
+  proofmethod: "Способ подтверждения",
+  proofdns: "TXT-запись DNS",
+  prooffile: "Файл подтверждения",
+  domainverified: "Этот origin сайта подтверждён.",
+  domainawaiting: "Сайт ожидает подтверждения домена.",
+  domaininstructions:
+    "Токен действует 30 минут и используется один раз. Опубликуйте точное имя TXT или URL файла, затем проверьте домен. Страница не считает сайт подтверждённым, пока проверка не завершится успешно.",
+  txtname: "Имя TXT-записи",
+  fileurl: "URL файла подтверждения",
+  domaintoken: "Токен подтверждения",
+  domainexpires: "Токен действует до {{time}}.",
+  openwebsite: "Открыть сайт",
+  testwidget: "Проверить виджет",
+  issuechallenge: "Выпустить доказательство домена",
+  verifydomain: "Проверить домен",
+  revokedomain: "Отозвать домен",
 };
 void i18next.use(initReactI18next).init({
   resources: { en: { translation: en }, ru: { translation: ru } },

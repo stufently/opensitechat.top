@@ -441,6 +441,9 @@ test("preview allows self-host technical limits and free SaaS caps", async () =>
     await setLifecycle(db, actor.workspaceId, "deleted");
     await expectDeniedPreview(db, actor, importDimensions("1"));
 
+    await db.root.query('UPDATE "user" SET "emailVerified"=true WHERE id=$1', [
+      actor.userId,
+    ]);
     const saas = await db.auth.query<{ id: string }>(
       "SELECT create_workspace($1, $2, 'saas') AS id",
       [actor.userId, "Quota complete SaaS"],

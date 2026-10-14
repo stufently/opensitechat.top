@@ -1,3 +1,4 @@
+import { startAbuseMaintenanceWorker } from "./handlers/abuse.js";
 import { configurePortabilityTemporaryBudget } from "../../../packages/adapters/src/portability/temporary-budget.js";
 import { Pool } from "pg";
 import { createWebhookPort } from "../../../packages/adapters/src/integrations/webhooks.js";
@@ -53,6 +54,7 @@ let portabilityRuntime: PortabilityRuntime | undefined;
 let portabilityWorker: ReturnType<typeof startPortabilityWorker> | undefined;
 let privacy: ReturnType<typeof startPrivacyWorker> | undefined;
 let knowledge: ReturnType<typeof startKnowledgeImportWorker> | undefined;
+let abuse: ReturnType<typeof startAbuseMaintenanceWorker> | undefined;
 let assignment: ReturnType<typeof startServiceCycleWorker> | undefined;
 let sla: ReturnType<typeof startServiceCycleWorker> | undefined;
 let serviceTenant: Pool | undefined;
@@ -100,6 +102,7 @@ async function cleanup() {
     const workers = await Promise.allSettled([
       notifications ? notifications.stop() : service?.stop(),
       knowledge?.stop(),
+      abuse?.stop(),
       assignment?.stop(),
       sla?.stop(),
       webhooks?.stop(),
@@ -228,6 +231,7 @@ async function start() {
     runtime.writerOptions,
   );
   notifications = startNotificationWorker(tenant, pool, port, config, service);
+  abuse = startAbuseMaintenanceWorker(pool, tenant, serviceBlocked);
   knowledge = startKnowledgeImportWorker(
     pool,
     new ImportsService(tenant, createKnowledgeFetchPort()),

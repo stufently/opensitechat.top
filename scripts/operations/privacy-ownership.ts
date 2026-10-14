@@ -370,9 +370,34 @@ async function approvedFunctions(
     "SELECT 1 FROM public.schema_migrations WHERE version=$1",
     ["0049-free-quota-completion.sql"],
   );
-  return completion.rowCount === 1
-    ? [...withFree, fn("public.quota_import_write_guard()", false)]
-    : withFree;
+  const withCompletion =
+    completion.rowCount === 1
+      ? [...withFree, fn("public.quota_import_write_guard()", false)]
+      : withFree;
+  const onboarding = await client.query(
+    "SELECT 1 FROM public.schema_migrations WHERE version=$1",
+    ["0050-saas-onboarding.sql"],
+  );
+  return onboarding.rowCount === 1
+    ? [
+        ...withCompletion,
+        fn(
+          "public.admit_public_action(uuid,text,text,uuid,uuid,uuid,text,text)",
+          true,
+        ),
+        fn("public.abuse_admission_maintain()", true),
+        fn("public.due_abuse_workspaces(integer)", true),
+        fn("public.visitor_site_admitted(uuid,text)", true),
+        fn(
+          "public.domain_issue_challenge(uuid,text,text,uuid,text,uuid,text)",
+          true,
+        ),
+        fn("public.domain_read_challenge(uuid,uuid,text)", true),
+        fn("public.domain_confirm_challenge(uuid,text,uuid,text)", true),
+        fn("public.domain_revoke_origin(uuid,text,uuid,text)", true),
+        fn("public.site_domain_challenges_immutable()", false),
+      ]
+    : withCompletion;
 }
 
 function fn(signature: string, securityDefiner: boolean): PrivacyFunction {
@@ -669,6 +694,31 @@ async function assertPrivacyRelations(
 ): Promise<void> {
   // Literal application-owned catalog; archive contents never select owners.
   const catalog = [
+    {
+      migration: "0050-saas-onboarding.sql",
+      name: "saas_origin_gates",
+      alter: "ALTER TABLE public.saas_origin_gates OWNER TO osc_privacy",
+    },
+    {
+      migration: "0050-saas-onboarding.sql",
+      name: "site_domain_challenges",
+      alter: "ALTER TABLE public.site_domain_challenges OWNER TO osc_privacy",
+    },
+    {
+      migration: "0050-saas-onboarding.sql",
+      name: "abuse_subjects",
+      alter: "ALTER TABLE public.abuse_subjects OWNER TO osc_privacy",
+    },
+    {
+      migration: "0050-saas-onboarding.sql",
+      name: "abuse_hits",
+      alter: "ALTER TABLE public.abuse_hits OWNER TO osc_privacy",
+    },
+    {
+      migration: "0050-saas-onboarding.sql",
+      name: "abuse_attempts",
+      alter: "ALTER TABLE public.abuse_attempts OWNER TO osc_privacy",
+    },
     {
       migration: "0048-free-quotas.sql",
       name: "quota_dialog_months",

@@ -1,3 +1,4 @@
+import { verifySaaSFixtureOrigin } from "../fixtures/verified-saas-origin.js";
 import { attachmentDatabase } from "../fixtures/attachment-database.js";
 import { beforeAll, afterAll, test, expect } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -28,12 +29,16 @@ async function fixture() {
   const { actor } = await db.member();
   const site = await new WorkspacesService(pool).createSite(actor, {
     name: "Cleanup",
-    origin: "http://localhost:4000",
+    origin: "https://quota-cleanup.example.test",
   });
   const visitors = new VisitorService(pool, auth, c);
   const visitor = await visitors.authenticate(
-    (await visitors.createSession(site.public_key, "http://localhost:4000"))
-      .token,
+    (
+      await visitors.createSession(
+        site.public_key,
+        "https://quota-cleanup.example.test",
+      )
+    ).token,
   );
   return { actor, site, visitor };
 }
@@ -55,6 +60,12 @@ test("free SaaS admission resumes only after a restarted collector deletes real 
   await db.root.query("UPDATE workspaces SET mode='saas' WHERE id=$1", [
     f.actor.workspaceId,
   ]);
+  await verifySaaSFixtureOrigin(
+    db,
+    f.actor,
+    f.site.id,
+    "https://quota-cleanup.example.test",
+  );
   const bytes = await image();
   const failed = new AttachmentService(pool, {
     put: async (key, data, mime, options) => {

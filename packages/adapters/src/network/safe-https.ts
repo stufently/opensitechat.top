@@ -71,7 +71,7 @@ export function sanitizeKnowledgeUrl(
     throw new KnowledgeFetchError("INVALID_URL");
   }
 }
-async function resolvePublic(
+export async function resolvePublic(
   hostname: string,
   signal: AbortSignal,
 ): Promise<Address[]> {

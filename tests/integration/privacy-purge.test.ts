@@ -15,10 +15,11 @@ import {
   LocalTombstoneStore,
   enrollLocalTombstoneStore,
 } from "../../packages/adapters/src/privacy/tombstones.js";
-import { LocalStorage } from "../../packages/adapters/src/storage/local.js";
+import { fixtureStorage } from "../fixtures/storage.js";
+import type { StoragePort } from "../../packages/domain/src/ports/storage.js";
 
 const db = attachmentDatabase();
-let root: string, store: LocalTombstoneStore, storage: LocalStorage;
+let root: string, store: LocalTombstoneStore, storage: StoragePort;
 const ago = (days: number) =>
   new Date(Date.now() - days * 86400000).toISOString();
 
@@ -37,7 +38,7 @@ beforeAll(async () => {
     retainedFrom: "2020-01-01T00:00:00.000Z",
   });
   store = new LocalTombstoneStore({ directory, backupDirectory, originId });
-  storage = new LocalStorage(`${root}/files`);
+  storage = await fixtureStorage(`${root}/files`);
 }, 120_000);
 afterAll(async () => {
   await db.stop();
@@ -1095,3 +1096,94 @@ test("purge: storage delete that ignores abort does not quiesce", async () => {
     await service.stop();
   }
 }, 30_000);
+
+test("workspace purge removes private admission and domain metadata before site foreign keys", async () => {
+  const f = await fixture();
+  await db.root.query(
+    "INSERT INTO saas_origin_gates(workspace_id) VALUES($1)",
+    [f.actor.workspaceId],
+  );
+  const origin = (
+    await db.root.query(
+      "INSERT INTO site_origins(workspace_id,site_id,origin) VALUES($1,$2,'https://purge.example.test') RETURNING id",
+      [f.actor.workspaceId, f.site],
+    )
+  ).rows[0].id;
+  await db.root.query(
+    "INSERT INTO site_domain_challenges(id,workspace_id,site_id,origin_id,origin,method,token_hash,barrier_at,expires_at) VALUES($1,$2,$3,$4,'https://purge.example.test','dns',$5,now(),now()+interval '30 minutes')",
+    [randomUUID(), f.actor.workspaceId, f.site, origin, "a".repeat(64)],
+  );
+  await db.root.query(
+    "INSERT INTO abuse_subjects(workspace_id,scope,subject_key) VALUES($1,'conversation_visitor',$2)",
+    [f.actor.workspaceId, `${f.site}:${f.visitor}`],
+  );
+  await db.root.query(
+    "INSERT INTO abuse_hits(workspace_id,scope,subject_key) VALUES($1,'conversation_visitor',$2)",
+    [f.actor.workspaceId, `${f.site}:${f.visitor}`],
+  );
+  await db.root.query(
+    "INSERT INTO abuse_attempts(workspace_id,attempt_id,request_hash,action,site_id,visitor_id,allowed,reason,retry_after_seconds) VALUES($1,$2,$3,'conversation',$4,$5,true,'ok',0)",
+    [f.actor.workspaceId, randomUUID(), "a".repeat(64), f.site, f.visitor],
+  );
+  const service = privacy();
+  try {
+    const job = await service.requestDeletion(f.actor, { kind: "workspace" });
+    await untilDone(service, f.actor, job.id);
+    for (const table of [
+      "saas_origin_gates",
+      "site_domain_challenges",
+      "abuse_subjects",
+      "abuse_hits",
+      "abuse_attempts",
+    ])
+      expect(
+        (
+          await db.root.query(`SELECT 1 FROM ${table} WHERE workspace_id=$1`, [
+            f.actor.workspaceId,
+          ])
+        ).rowCount,
+      ).toBe(0);
+  } finally {
+    await service.stop();
+  }
+}, 60_000);
+test("visitor purge removes that visitor's admission references and preserves sibling budgets", async () => {
+  const f = await fixture();
+  const other = randomUUID();
+  for (const visitor of [f.visitor, other]) {
+    await db.root.query(
+      "INSERT INTO abuse_subjects(workspace_id,scope,subject_key) VALUES($1,'conversation_visitor',$2)",
+      [f.actor.workspaceId, `${f.site}:${visitor}`],
+    );
+    await db.root.query(
+      "INSERT INTO abuse_attempts(workspace_id,attempt_id,request_hash,action,site_id,visitor_id,allowed,reason,retry_after_seconds) VALUES($1,$2,$3,'conversation',$4,$5,true,'ok',0)",
+      [f.actor.workspaceId, randomUUID(), "b".repeat(64), f.site, visitor],
+    );
+  }
+  const service = privacy();
+  try {
+    const job = await service.requestDeletion(f.actor, {
+      kind: "visitor",
+      id: f.visitor,
+    });
+    await untilDone(service, f.actor, job.id);
+    expect(
+      (
+        await db.root.query(
+          "SELECT visitor_id FROM abuse_attempts WHERE workspace_id=$1",
+          [f.actor.workspaceId],
+        )
+      ).rows,
+    ).toEqual([{ visitor_id: other }]);
+    expect(
+      (
+        await db.root.query(
+          "SELECT subject_key FROM abuse_subjects WHERE workspace_id=$1",
+          [f.actor.workspaceId],
+        )
+      ).rows,
+    ).toEqual([{ subject_key: `${f.site}:${other}` }]);
+  } finally {
+    await service.stop();
+  }
+}, 60_000);
