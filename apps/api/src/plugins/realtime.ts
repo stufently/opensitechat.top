@@ -48,6 +48,7 @@ type Connection = {
   snapshotOwner?: { generation: number; again: boolean };
   refresh: () => Promise<void>;
   admittedAt?: number;
+  nextRefreshAt?: number;
   authGeneration: number;
   workspaceConfirmedAt?: number;
   revoked?: boolean;
@@ -61,6 +62,8 @@ const PRIVACY_STATEMENT_MS = 500;
 const PRIVACY_QUERY_TIMEOUT_MS = 700;
 const PRIVACY_CONNECT_MS = 500;
 const PRIVACY_BATCH = 2000;
+// The 50ms sweep leaves scheduling room inside the existing five-second window.
+const PERIODIC_AUTH_MS = 4900;
 const MAINTENANCE_RACE_MS = 400;
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -824,6 +827,7 @@ export async function registerRealtime(
             }
             conn.actor = actor;
             conn.admittedAt = performance.now();
+            conn.nextRefreshAt = conn.admittedAt + PERIODIC_AUTH_MS;
             conn.authGeneration++;
             conn.leaseId = leaseId;
             if (p.conversation_id) {
@@ -964,14 +968,6 @@ export async function registerRealtime(
         continue;
       }
       if (ticks % 5 === 0) conn.socket.ping();
-      work(
-        conn
-          .refresh()
-          .then(() => ephemeral(conn))
-          .catch(() => {
-            conn.socket.close(1008, "Access revoked");
-          }),
-      );
     }
   }, 5000);
   timer.unref();
@@ -980,6 +976,22 @@ export async function registerRealtime(
     if (closing) return;
     expireStale();
     checkMaintenance();
+    const now = performance.now();
+    for (const conn of clients) {
+      if (!conn.actor || conn.closed || conn.revoked) continue;
+      const due = conn.nextRefreshAt ?? now;
+      if (now < due) continue;
+      // Keep admission phases after a delayed sweep, skipping missed ticks.
+      conn.nextRefreshAt =
+        due +
+        (Math.floor((now - due) / PERIODIC_AUTH_MS) + 1) * PERIODIC_AUTH_MS;
+      work(
+        conn
+          .refresh()
+          .then(() => ephemeral(conn))
+          .catch(() => revoke(conn)),
+      );
+    }
     if (performance.now() - privacyPlanned >= PRIVACY_POLL_MS) {
       privacyPlanned = performance.now();
       work(privacyCycle());

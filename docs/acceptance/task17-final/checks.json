@@ -273,5 +273,73 @@
       "bytes": 2320
     },
     "load_acceptance": "pending"
+  },
+  "realtime_phase": {
+    "phase_red": {
+      "argv": [
+        "bash",
+        "scripts/private-runtime.sh",
+        "node_modules/.bin/vitest",
+        "run",
+        "tests/integration/realtime-idle-poll.test.ts",
+        "-t",
+        "admitted at different times"
+      ],
+      "exit_code": 1,
+      "seconds": 11.62,
+      "summary": [
+        "Test Files  1 failed (1)",
+        "Tests  1 failed | 1 skipped (2)",
+        "Duration  11.18s (tests 73%, import 14%, transform 13%)"
+      ]
+    },
+    "idle_spacing_red": {
+      "argv": [
+        "bash",
+        "scripts/private-runtime.sh",
+        "node_modules/.bin/vitest",
+        "run",
+        "tests/integration/realtime-idle-poll.test.ts",
+        "-t",
+        "unchanged cursor polls"
+      ],
+      "exit_code": 1,
+      "seconds": 16.4,
+      "summary": [
+        "Test Files  1 failed (1)",
+        "Tests  1 failed | 1 skipped (2)",
+        "Duration  15.94s (tests 79%, import 10%, transform 10%)"
+      ]
+    },
+    "guarded_focused": {
+      "argv": [
+        "bash",
+        "scripts/private-runtime.sh",
+        "node_modules/.bin/vitest",
+        "run",
+        "tests/integration/realtime-idle-poll.test.ts",
+        "tests/integration/realtime.test.ts",
+        "tests/integration/realtime-credentials.test.ts",
+        "tests/integration/realtime-snapshots.test.ts",
+        "tests/integration/privacy-realtime.test.ts",
+        "tests/integration/realtime-admission-races.test.ts"
+      ],
+      "exit_code": 0,
+      "seconds": 57.75,
+      "summary": [
+        "Test Files  6 passed (6)",
+        "Tests  18 passed (18)",
+        "Duration  57.31s (tests 82%, import 15%, transform 3%)"
+      ]
+    },
+    "agy": {
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 31.1,
+      "bytes": 4354
+    },
+    "privacy_proof_ms": 850,
+    "auth_period_ms": 4900,
+    "load_acceptance": "pending"
   }
 }
