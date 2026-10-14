@@ -8,7 +8,7 @@ umask 077
 pnpm install --frozen-lockfile
 bash scripts/check-local.sh quick
 bash scripts/check-local.sh full
-docker build --target runtime -f deploy/Dockerfile -t opensitechat:local .
+docker build --target runtime -f Dockerfile -t opensitechat:local .
 export LOAD_RUNTIME_IMAGE=$(docker image inspect opensitechat:local --format '{{.Id}}')
 pnpm test:load full
 node scripts/generate-sbom.mjs --output release/sbom.spdx.json

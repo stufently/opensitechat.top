@@ -1,0 +1,90 @@
+{
+  "sql_profiling": false,
+  "pass": true,
+  "fullGate": true,
+  "failures": [],
+  "ackP95": 82,
+  "deliveryP95": 122,
+  "staffDeliveryP95": 167,
+  "worstDeliveryP95": 167,
+  "jobStartMax": 3511,
+  "queueMeasure": "actual pg-boss domain consumer start; no SMTP notification handler exists",
+  "profile": "full",
+  "started_at": "2026-10-14T20:39:01.118Z",
+  "finished_at": "2026-10-14T21:09:06.984Z",
+  "metrics_cutoff_at": "2026-10-14T21:09:06.984Z",
+  "offered_workload_ended_at": "2026-10-14T21:09:01.118Z",
+  "duration_seconds": 1800,
+  "scheduled": 36000,
+  "acknowledged": 36000,
+  "delivered": 36000,
+  "staffExpected": 1800,
+  "staffDelivered": 1800,
+  "sockets": {
+    "visitor": 500,
+    "staff": 25,
+    "outsideFaultVisitor": 999,
+    "outsideFaultStaff": 50,
+    "recovery_ms": 26377,
+    "recovery_failed": false,
+    "final": {
+      "visitor": 1000,
+      "staff": 50
+    }
+  },
+  "errors": 0,
+  "committedMissing": 0,
+  "duplicateCommitted": 0,
+  "queue_jobs_started": 36000,
+  "queue_backlog": [
+    {
+      "state": "completed",
+      "count": 36000
+    }
+  ],
+  "imports": 1799,
+  "fakeAI": 882,
+  "aiAccepted": 897,
+  "disruptions": {
+    "api": true,
+    "worker": true,
+    "listen": true
+  },
+  "fixture": {
+    "workspaces": 100,
+    "sites": 100,
+    "messages": 1000000,
+    "chunks": 50000
+  },
+  "resource_budget": {
+    "cpu_max": "400000 100000",
+    "memory_max": "8589934592",
+    "network": "none",
+    "processes": "PostgreSQL17 +2API +worker +generator in one cgroup"
+  },
+  "limits": [
+    "Domain queue handler measures start; notification/SMTP handler is not implemented",
+    "No inference, mail, ZIP ingestion or external service exercised",
+    "Imports are authenticated published knowledge replacements through implemented API"
+  ],
+  "source_manifest": "load-full-source-manifest.json",
+  "source_commit": "a939efd976036664831be0bdd734783318b083eb",
+  "source_tree_sha256": "1b5755c80619b4a6dd6acdbd5a5bc3f79aad5c06122e9d61c6675a2d55cef1b5",
+  "raw_evidence_sha256": {
+    "ack.ndjson": "ede2cdacef3d7f9551487b928e9031e74eee64a25934d56213c019eebc892602",
+    "console.ndjson": "5d333489dcbc99f5448868b96d28d0626630dfce4b25e1f3d3dd1927127b0cfd",
+    "delivery.ndjson": "09066fd221944ff6c1cac8cc9e7314129bea28244550d695c4723d554f08e13f",
+    "docker-hostconfig.json": "ef63ce7136de4deb5fbfc82d9bd90886c450e9e79ca094c5036afd829535be90",
+    "fake-ai.ndjson": "016194caf2bc0912a9c3570eb0a08676b34fe076878b8724ad55ac8f6ca1adb3",
+    "faults.ndjson": "f05584183922e9780e3b06c3f97c1f73b9f27f152da6378a4cff9aa18404b5c9",
+    "imports.ndjson": "367606b0be104dfd0eef858c190c57fadb601614b9e1063d84b174694bc9896c",
+    "postgres-init.log": "23831ebd43e1f80b2c9e93ad9dcc6d846fd9fe805b5bf9a9f9f9ff7e7d7f5bd0",
+    "postgres-runtime.log": "9a82261ca9db4ec7b2b8d7b6586669b0f7888d815624631da6d68e889d6e21bc",
+    "queue-start.ndjson": "de7cb69b2958101458ab9eca8b682619e97b5ef024ced3c70c5d7a8efcb5a55b",
+    "resources.ndjson": "eef3f9fedfc3df7927378e281d4e290a609424735ccfa647192fffbe8e05c09f",
+    "source-manifest.json": "bcb4c21ba17280284a0636995506f1c59b8228c17546bedf767fb05baa51579c",
+    "staff-delivery.ndjson": "4f7a53b9e87f24f14e97002cdad46d7eba46aa1499b70ba18b070ab343937d52",
+    "stages.ndjson": "5d333489dcbc99f5448868b96d28d0626630dfce4b25e1f3d3dd1927127b0cfd",
+    "summary.json": "def60c8822343df1989a86bc2cfa8ef9c5d493dcf62b6eb350db33ebda44a1c3"
+  }
+}

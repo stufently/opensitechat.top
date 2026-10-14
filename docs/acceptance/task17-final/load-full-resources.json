@@ -1,0 +1,6 @@
+{
+  "NanoCpus": 4000000000,
+  "Memory": 8589934592,
+  "MemorySwap": 8589934592,
+  "NetworkMode": "none"
+}

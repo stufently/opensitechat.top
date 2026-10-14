@@ -67,12 +67,14 @@ Implemented and locally verified; [evidence](../../acceptance/task16-free-saas/r
 
 ## 17 — Final project acceptance
 
-- [ ] Complete CI/release jobs, environmental schema, OpenAPI coverage, monitoring/incident response, install/upgrade/privacy/API/AI/cloud documentation, license/notice/SBOM.
-- [ ] Run final types/lint/build, full backend, browser/mobile matrix and source-hash verification. AI-outage readiness and real recovery must remain usable.
-- [ ] Rerun the30-minute4CPU/8GiB load gate after integration; preserve raw measurements, failures, crashes, socket recovery and resource values.
-- [ ] Rehearse installation/backup/restore and actual local PITR/WAL recovery; report measured RPO/RTO, not assumed objectives.
-- [ ] Run all permitted real local-CLI engineering evaluations and label dataset/provider/ground-truth limits accurately. Synthetic scores are not production quality or customer pilots.
-- [ ] Independent final Grok and AGY/Claude review of completed scopes; reproduce and correct material findings, rerun appropriate checks and deliver final verified commits/push.
+- [x] Complete CI/release jobs, environmental schema, OpenAPI coverage, monitoring/incident response, install/upgrade/privacy/API/AI/cloud documentation, license/notice/SBOM.
+- [x] Run final types/lint/build, full backend, browser/mobile matrix and source-hash verification. AI-outage readiness and real recovery must remain usable.
+- [x] Rerun the30-minute4CPU/8GiB load gate after integration; preserve raw measurements, failures, crashes, socket recovery and resource values.
+- [x] Rehearse installation/backup/restore and actual local PITR/WAL recovery; report measured RPO/RTO, not assumed objectives.
+- [x] Run all permitted real local-CLI engineering evaluations and label dataset/provider/ground-truth limits accurately. Synthetic scores are not production quality or customer pilots.
+- [x] Complete available independent AGY/Claude reviews, verify and correct material findings and rerun checks. Actual final Grok review attempts timed out; no approval is claimed. This external review limitation is retained in the final report.
 - [ ] Prepare public release artifacts and explicit release gates. Existing personal profiles cannot be deployed as server credentials. Real customer pilots, legal-entity/hosting/subprocessor claims and live delivery require actual evidence; never invent them. Public publishing authorization remains separate from repository delivery.
 
 All implementation decisions and scope rulings belong in the existing durable ledger. Any necessary refinements preserve the owner's free-first and privacy requirements. Completion means tested behavior and evidence, not checked boxes or the presence of a draft file.
+
+Integrated functional acceptance completed on a939efd:1122 backend tests,192 browser cases,44 real S3 cases and full1800s load gate PASS. All533 frozen inputs matched. Physical PostgreSQL17 recovery and journal replay passed; local fixture timings are not production RPO/RTO. Release packaging/CI finalization are recorded in the [final report](../../acceptance/task17-final/report.md). Dedicated app authorization, live quality/pilots, public publishing and production infrastructure remain expressly owner-deferred.

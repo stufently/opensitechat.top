@@ -1,83 +1,4 @@
 {
-  "status": "schema51_full_backend_passed_load_pending",
-  "backend": {
-    "argv": [
-      "bash",
-      "scripts/private-runtime.sh",
-      "node_modules/.bin/vitest",
-      "run"
-    ],
-    "exit_code": 0,
-    "seconds": 1181.44,
-    "summary": [
-      "Test Files  180 passed (180)",
-      "Tests  1106 passed (1106)",
-      "Duration  1180.98s (tests 86%, import 13%)"
-    ]
-  },
-  "browser": {
-    "exit_code": 0,
-    "seconds": 783.71,
-    "counts": [
-      "189 passed"
-    ]
-  },
-  "s3": {
-    "exit_code": 0,
-    "seconds": 102.07,
-    "backend": "real isolated MinIO",
-    "image": "opensitechat-s3-test:task17-final",
-    "tests": 44,
-    "files": 3
-  },
-  "physical_pitr": {
-    "schema": 1,
-    "pass": true,
-    "measured_local_only": true,
-    "target_marker_included": true,
-    "later_marker_excluded": true,
-    "deletion_replayed": true,
-    "transfer_fence_replayed": true,
-    "pending_privacy_jobs": 0,
-    "timings": {
-      "basebackup_seconds": 0.323,
-      "forced_archive_seconds": 0.092,
-      "physical_recovery_seconds": 0.583,
-      "recovery_and_current_journal_replay_seconds": 1.041,
-      "complete_drill_seconds": 4.441
-    }
-  },
-  "packaging": {
-    "pass": true,
-    "identical_repeats": true,
-    "existing_sbom_and_archive_refused_unchanged": true,
-    "private_paths_excluded": true,
-    "archive_bytes": 4882360,
-    "archive_entries": 1191,
-    "npm_packages": 336
-  },
-  "images": {
-    "pass": true,
-    "images": {
-      "opensitechat:task17-final": {
-        "id": "sha256:3aaaf478a376499a7db6df1ca7ef4f820cbfd23fda2e0dabed40333e57adbf7f",
-        "user": "node",
-        "tmpdir_var_tmp": true
-      },
-      "opensitechat-operations:task17-final": {
-        "id": "sha256:b027fc06903f31198738b85f7813223f4f6a9be01aea597351147a57f1b857e4",
-        "user": "root",
-        "tmpdir_var_tmp": true
-      },
-      "opensitechat-s3-test:task17-final": {
-        "id": "sha256:80d681367245d642ff23a1f949483f49121ee15937fc81a307c0e77c25bd09ef",
-        "user": "1000:1000",
-        "tmpdir_var_tmp": true
-      }
-    },
-    "actual_runtime_nonroot_private_disk_tmp": true,
-    "operations_pg17_compose_tools": true
-  },
   "native_codex_engineering": {
     "exit_code": 0,
     "seconds": 7.84,
@@ -121,42 +42,6 @@
     "timed_out": false,
     "seconds": 39.58,
     "bytes": 4690
-  },
-  "final_source_inputs": 526,
-  "full_load": "pending",
-  "application_personal_profiles_deployed": false,
-  "paid_billing_deferred": true,
-  "backend_schema51": {
-    "argv": [
-      "bash",
-      "scripts/private-runtime.sh",
-      "node_modules/.bin/vitest",
-      "run"
-    ],
-    "exit_code": 0,
-    "seconds": 1198.51,
-    "summary": [
-      "Test Files  181 passed (181)",
-      "Tests  1107 passed (1107)",
-      "Duration  1198.09s (tests 86%, import 13%)"
-    ]
-  },
-  "physical_pitr_schema51": {
-    "schema": 1,
-    "pass": true,
-    "measured_local_only": true,
-    "target_marker_included": true,
-    "later_marker_excluded": true,
-    "deletion_replayed": true,
-    "transfer_fence_replayed": true,
-    "pending_privacy_jobs": 0,
-    "timings": {
-      "basebackup_seconds": 0.36,
-      "forced_archive_seconds": 0.1,
-      "physical_recovery_seconds": 0.65,
-      "recovery_and_current_journal_replay_seconds": 1.149,
-      "complete_drill_seconds": 4.636
-    }
   },
   "privacy_batch_timings": {
     "scope_count": 2000,
@@ -469,5 +354,106 @@
     },
     "actual_proxy_deployed": false,
     "load_acceptance": "pending"
+  },
+  "status": "local_functional_and_full_load_passed_release_checks_finishing",
+  "source_commit": "a939efd976036664831be0bdd734783318b083eb",
+  "final_source_inputs": 533,
+  "inputs_unchanged_after_backend_and_browser": true,
+  "backend": {
+    "argv": [
+      "bash",
+      "scripts/private-runtime.sh",
+      "node_modules/.bin/vitest",
+      "run"
+    ],
+    "exit_code": 0,
+    "seconds": 1198.46,
+    "summary": [
+      "Test Files  185 passed (185)",
+      "Tests  1122 passed (1122)",
+      "Duration  1198.00s (tests 87%, import 13%)"
+    ]
+  },
+  "browser": {
+    "exit_code": 0,
+    "seconds": 793.74,
+    "counts": [
+      "192 passed"
+    ]
+  },
+  "s3": {
+    "exit_code": 0,
+    "seconds": 103.64,
+    "backend": "real isolated MinIO",
+    "image": "opensitechat-s3-test:task17-final",
+    "tests": 44,
+    "files": 3
+  },
+  "full_load": {
+    "pass": true,
+    "fullGate": true,
+    "duration_seconds": 1800,
+    "summary": "load-full-summary.json"
+  },
+  "physical_pitr": {
+    "current_full_backend_test_pass": true,
+    "historical_schema51_measurements": {
+      "schema": 1,
+      "pass": true,
+      "measured_local_only": true,
+      "target_marker_included": true,
+      "later_marker_excluded": true,
+      "deletion_replayed": true,
+      "transfer_fence_replayed": true,
+      "pending_privacy_jobs": 0,
+      "timings": {
+        "basebackup_seconds": 0.36,
+        "forced_archive_seconds": 0.1,
+        "physical_recovery_seconds": 0.65,
+        "recovery_and_current_journal_replay_seconds": 1.149,
+        "complete_drill_seconds": 4.636
+      }
+    },
+    "production_rpo_rto_claim": false
+  },
+  "application_personal_profiles_deployed": false,
+  "paid_billing_deferred": true,
+  "browser_cleanup_phase": "closed",
+  "images": {
+    "pass": true,
+    "source_commit": "a939efd976036664831be0bdd734783318b083eb",
+    "images": {
+      "opensitechat:task17-release": {
+        "id": "sha256:79483b88b34d8e45f2bfb5722351f18bcdefd871f6f4dfc57d53febd2892a08d",
+        "user": "node",
+        "tmpdir_var_tmp": true
+      },
+      "opensitechat-operations:task17-release": {
+        "id": "sha256:b073af5021f62e8ce1d946e5ff4e7a961a5961479682576484e3a5b4289b24b1",
+        "user": "root",
+        "tmpdir_var_tmp": true
+      },
+      "opensitechat-s3-test:task17-final": {
+        "id": "sha256:80d681367245d642ff23a1f949483f49121ee15937fc81a307c0e77c25bd09ef",
+        "user": "1000:1000",
+        "tmpdir_var_tmp": true
+      }
+    },
+    "actual_runtime_smoke": {
+      "nonroot": true,
+      "private_disk_tmp": true
+    },
+    "operations_tools": {
+      "pg_dump": "pg_dump (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)",
+      "pg_restore": "pg_restore (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)",
+      "docker": "Docker Compose version v5.5.1"
+    }
+  },
+  "quick": {
+    "command": "bash scripts/check-local.sh quick",
+    "exit_code": 0,
+    "typecheck": true,
+    "lint": true,
+    "build": true
   }
 }
