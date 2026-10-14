@@ -13,7 +13,7 @@ Free self-hosted and Free SaaS implementation has passed integrated local accept
 | Runtime/operations images | Build and smoke PASS | UID1000/private disk scratch; PostgreSQL17 dump/restore and Compose tools |
 | Integrated load | Full1800s gate PASS |1000 visitor +50 staff sockets,20 messages/s, one4CPU/8GiB cgroup |
 
-All533 frozen application/test/script/configuration inputs matched after backend and browser completion; their exact hashes are in [source-manifest.json](source-manifest.json). Documentation and acceptance records are maintained separately. S3 and image results are recorded in [checks.json](checks.json). Clean-commit release packaging is the remaining finalization step; its evidence follows this documentation commit.
+All533 frozen application/test/script/configuration inputs matched after backend and browser completion; their exact hashes are in [source-manifest.json](source-manifest.json). Documentation and acceptance records are maintained separately. S3 and image results are recorded in [checks.json](checks.json). Clean release packaging passed on documentation commit `65bec0f13f6197793e2dcf3badc62ac67b8cbaa4`, with the same frozen application inputs. This evidence-only follow-up does not change application code.
 
 ## Integrated load
 
@@ -28,6 +28,8 @@ Earlier failed180s diagnostics remain explicitly labeled in the diagnostic JSON 
 The complete backend runs a real PostgreSQL17 physical drill: `pg_basebackup`, durable WAL archival, timestamp-target recovery/promotion on an independent owned target, an included marker and excluded later marker. Current independent deletion/transfer journals replay before application traffic; deleted visitor/messages do not return and the transfer fence rejects writes. Historical small schema51-fixture timings remain identified as such in checks.json. They are not a production RPO/RTO claim, off-host durability or versioned-S3 recovery proof.
 
 All browser fixture resources recorded for the final matrix closed and were removed. SaaS/self-hosted fixture databases are separate; synthetic admission/assignment resets occur only at scenario boundaries. Real two-API race and quota tests do not use those resets. Identity fixes were reproduced with failing regressions before correction; browser requests retain generation and credential fences.
+
+Two clean generations were byte-identical: `opensitechat-0.1.0-65bec0f13f61.tar.gz`,4,972,304 bytes,1217 archive entries,336 NPM packages; SHA256 `e832ea92fc35d0b9c83d8ef7b80926cc9df293a71100bcea991c8e79aad78d5b`. Local deliverables are in `release/65bec0f13f61/` with `SHA256SUMS`, manifest, SPDX and third-party notices. `sha256sum -c SHA256SUMS` passed. Existing archive and SBOM were both refused without changing bytes.
 
 Release tooling produces a deterministic source/build archive, SPDX2.3 NPM inventory and third-party notices. Existing artifacts are refused, source must be clean for distributable packages, and real environment files, data, profiles, keys, node_modules and recordings are excluded. NPM inventory is not an OS-image SBOM or legal determination. Runtime uses UID1000; new scratch uses private `/var/tmp`. The operations image is a trusted host-Docker helper and is separate from API/worker.
 

@@ -73,7 +73,7 @@ Implemented and locally verified; [evidence](../../acceptance/task16-free-saas/r
 - [x] Rehearse installation/backup/restore and actual local PITR/WAL recovery; report measured RPO/RTO, not assumed objectives.
 - [x] Run all permitted real local-CLI engineering evaluations and label dataset/provider/ground-truth limits accurately. Synthetic scores are not production quality or customer pilots.
 - [x] Complete available independent AGY/Claude reviews, verify and correct material findings and rerun checks. Actual final Grok review attempts timed out; no approval is claimed. This external review limitation is retained in the final report.
-- [ ] Prepare public release artifacts and explicit release gates. Existing personal profiles cannot be deployed as server credentials. Real customer pilots, legal-entity/hosting/subprocessor claims and live delivery require actual evidence; never invent them. Public publishing authorization remains separate from repository delivery.
+- [x] Prepare public release artifacts and explicit release gates. Existing personal profiles cannot be deployed as server credentials. Real customer pilots, legal-entity/hosting/subprocessor claims and live delivery require actual evidence; never invent them. Public publishing authorization remains separate from repository delivery.
 
 All implementation decisions and scope rulings belong in the existing durable ledger. Any necessary refinements preserve the owner's free-first and privacy requirements. Completion means tested behavior and evidence, not checked boxes or the presence of a draft file.
 

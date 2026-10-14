@@ -355,7 +355,7 @@
     "actual_proxy_deployed": false,
     "load_acceptance": "pending"
   },
-  "status": "local_functional_and_full_load_passed_release_checks_finishing",
+  "status": "local_release_acceptance_complete",
   "source_commit": "a939efd976036664831be0bdd734783318b083eb",
   "final_source_inputs": 533,
   "inputs_unchanged_after_backend_and_browser": true,
@@ -455,5 +455,42 @@
     "typecheck": true,
     "lint": true,
     "build": true
+  },
+  "packaging": {
+    "pass": true,
+    "commit": "65bec0f13f6197793e2dcf3badc62ac67b8cbaa4",
+    "dirty": false,
+    "byte_identical_repeats": true,
+    "existing_sbom_and_archive_refused_unchanged": true,
+    "private_paths_excluded": true,
+    "symlinks_excluded": true,
+    "archive": {
+      "filename": "opensitechat-0.1.0-65bec0f13f61.tar.gz",
+      "bytes": 4972304,
+      "sha256": "e832ea92fc35d0b9c83d8ef7b80926cc9df293a71100bcea991c8e79aad78d5b"
+    },
+    "archive_entries": 1217,
+    "source_build_files": 791,
+    "npm_packages": 336,
+    "artifacts": {
+      "opensitechat-0.1.0-65bec0f13f61.tar.gz": "e832ea92fc35d0b9c83d8ef7b80926cc9df293a71100bcea991c8e79aad78d5b",
+      "sbom.spdx.json": "2acc11ee7696ab52bc8386cf2c8ed0a876e5d39b59bc76bbd342a6107413a7f1",
+      "release-manifest.json": "1edec2c115282bfc02e718abe4d432e984feb8dcfa5409cf65286af9eba1ee16",
+      "SHA256SUMS": "ecd403c6becde810691a699370ace723dd74122e4e90bff5a23e9c1a4952e4f5"
+    },
+    "local_artifact_directory": "release/65bec0f13f61"
+  },
+  "review_limitation": "Final actual Grok broad/scoped reviews timed out without an answer; no approval claimed",
+  "owner_deferred_gates": [
+    "dedicated server CLI authorization",
+    "live app quality evaluation and pilots",
+    "production DNS/TLS/SMTP/bucket/off-host retention/legal declarations",
+    "public publishing",
+    "paid billing"
+  ],
+  "cleanup": {
+    "final_browser_resources_closed": true,
+    "task_logged_stopped_load_containers_removed": 12,
+    "foreign_resources_changed": false
   }
 }
