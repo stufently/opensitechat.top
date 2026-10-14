@@ -36,7 +36,7 @@ For each unit: write meaningful behavior tests, observe failure, implement, insp
 
 ## 14C — Wire portability for operators
 
-Delivered additive0047 for lifecycle/runtime capabilities. Free quota/onboarding drafts use0048/0049; released001–047 now stay immutable. Runtime settlement keeps original selected cap and actual physical hold distinct; Task15 must preserve exact replay/unknown-writer accounting.
+Delivered additive0047 for lifecycle/runtime capabilities. Free quota starts0048; the owner-requested reboot checkpoint freezes it. Remaining Task15 schema uses0049; onboarding0050. Released001–048 stay immutable after checkpoint delivery. Runtime settlement keeps original selected cap and actual physical hold distinct; Task15 must preserve exact replay/unknown-writer accounting.
 
 - [x] Connect actual service composition and worker lifecycle with the correct pools/quota/source-authority ports; stop retains unresolved writers and owned promises.
 - [x] Add authenticated streaming upload/export/download/dry-run/import/status/cancel endpoints with schemas, permission/idempotency/size/deletion/reauth rules.
@@ -46,7 +46,9 @@ Delivered additive0047 for lifecycle/runtime capabilities. Free quota/onboarding
 
 ## 15 — Free cloud policy
 
-- [ ] Integrate and renumber the existing private draft to0048 only after reviewing/fixing immutable requested-hash replay and actual import seams.
+Paused for the owner-requested server reboot. Partial0048/staff/usage units have scoped18tests and2Chromium flows passing; the remaining factory/cleanup/hardening/roundtrip/restore/review work is explicitly open in [checkpoint](../../acceptance/task15-reboot-checkpoint/report.md). Continue remaining schema in0049, never edit committed0048.
+
+- [ ] Integrate and renumber the existing private draft into0048 and finish remaining schema in0049 only after reviewing/fixing immutable requested-hash replay and actual import seams.
 - [ ] Enforce trusted server-mode policy atomically:1site,2staff including Owner/pending invites,500UTC-month conversations,500MiB live/reserved files,50retained sources,8000retained chunks,90-day retention with existing notice flow. Self-hosted has no licensing quotas.
 - [ ] Integrate conversation create/reopen/idempotency, site/member/invite, real staff invite/accept/reissue API/UI including expired-seat admission, attachment and KB allocation/cleanup, import reservations and activation. Client flags cannot establish authority or change mode.
 - [ ] Add usage API/UI and80%/100% warnings, quota fallback and14-day administrative reduction notice.
@@ -54,7 +56,7 @@ Delivered additive0047 for lifecycle/runtime capabilities. Free quota/onboarding
 
 ## 16 — Free cloud onboarding and abuse
 
-- [ ] Review/fix private draft and renumber to0049: tenant-bound maintenance, workspace-first lock order, verified global email before provisioning, pending/active gate separate from privacy lifecycle.
+- [ ] Review/fix private draft and renumber to0050: tenant-bound maintenance, workspace-first lock order, verified global email before provisioning, pending/active gate separate from privacy lifecycle.
 - [ ] Implement DNS/file proof adapters through safe network primitives; exact origin, one-use30-minute challenge, fresh Admin and atomic activation/revoke.
 - [ ] Apply gate checks to all visitor bootstrap/config/HTTP/realtime/message paths; revocation closes access immediately.
 - [ ] Use validated trusted-proxy resolution and shared two-API HMAC-IP rate counters with24-hour metadata TTL; sessions30/10min/IP/site, conversations10/hour/IP/site and3/hour/visitor, site60/min, messages20/min/session burst5.

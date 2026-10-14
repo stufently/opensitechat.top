@@ -1,16 +1,21 @@
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import { createHash } from "node:crypto";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 import { Type, type Static } from "@sinclair/typebox";
+import { fromNodeHeaders } from "better-auth/node";
 import { getMember, type AuthInstance } from "../plugins/auth.js";
 import {
   WorkspacesService,
   memberTx,
   audit,
 } from "../../../../packages/domain/src/workspaces/service.js";
+import { readQuotaUsage } from "../../../../packages/domain/src/quotas/usage.js";
 import {
   DomainError,
   requireRole,
 } from "../../../../packages/contracts/src/common.js";
+import { withTenant } from "../../../../packages/db/src/tenant-transaction.js";
+import type { AppConfig } from "../../../../packages/contracts/src/config.js";
 const Settings = Type.Object(
   {
     color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$" })),
@@ -35,11 +40,45 @@ const SiteInput = Type.Object(
   },
   { additionalProperties: false },
 );
+const InviteInput = Type.Object(
+  {
+    email: Type.String({ format: "email", maxLength: 320 }),
+    role: Type.Union([Type.Literal("admin"), Type.Literal("agent")]),
+  },
+  { additionalProperties: false },
+);
+const RegisterInput = Type.Object(
+  {
+    token: Type.String({ minLength: 1, maxLength: 256 }),
+    email: Type.String({ format: "email", maxLength: 320 }),
+    password: Type.String({ minLength: 12, maxLength: 128 }),
+    name: Type.String({ minLength: 1, maxLength: 120 }),
+  },
+  { additionalProperties: false },
+);
+const AcceptInput = Type.Object(
+  { token: Type.String({ minLength: 1, maxLength: 256 }) },
+  { additionalProperties: false },
+);
+const TOKEN_WORKSPACE =
+  /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\./i;
+
+function privateReply(reply: FastifyReply) {
+  return reply.header("cache-control", "no-store");
+}
+
+function requirePublicOrigin(req: FastifyRequest, config: AppConfig) {
+  if (req.headers.origin !== new URL(config.publicUrl).origin) {
+    throw new DomainError(403, "INVALID_ORIGIN");
+  }
+}
+
 export async function registerAdministration(
   app: FastifyInstance,
   auth: AuthInstance,
   authPool: Pool,
   pool: Pool,
+  config: AppConfig,
 ) {
   const service = new WorkspacesService(pool),
     prefix = "/api/v1/workspaces/:workspace_id";
@@ -178,5 +217,117 @@ export async function registerAdministration(
         ).rows,
       };
     }),
+  );
+  app.get(`${prefix}/invitations`, async (req, reply) =>
+    privateReply(reply).send(
+      await memberTx(
+        pool,
+        await actor(req),
+        async (tx, a) => {
+          requireRole(a, "admin");
+          return {
+            items: (
+              await tx.query(
+                "SELECT id,email,role,expires_at,accepted_at FROM invitations ORDER BY created_at,id",
+              )
+            ).rows,
+          };
+        },
+        true,
+      ),
+    ),
+  );
+  app.post<{ Body: Static<typeof InviteInput> }>(
+    `${prefix}/invitations`,
+    { schema: { body: InviteInput } },
+    async (req, reply) =>
+      privateReply(reply)
+        .code(201)
+        .send(await service.invite(await actor(req), req.body)),
+  );
+  app.post<{ Params: { workspace_id: string; id: string } }>(
+    `${prefix}/invitations/:id/reissue`,
+    async (req, reply) =>
+      privateReply(reply).send(
+        await service.reissueInvite(await actor(req), req.params.id),
+      ),
+  );
+  app.get(`${prefix}/usage`, async (req, reply) =>
+    privateReply(reply).send(await readQuotaUsage(pool, await actor(req))),
+  );
+  app.post<{ Body: Static<typeof RegisterInput> }>(
+    "/api/v1/account/invitations/register",
+    { schema: { body: RegisterInput } },
+    async (req, reply) => {
+      requirePublicOrigin(req, config);
+      const workspace = TOKEN_WORKSPACE.exec(req.body.token)?.[1];
+      if (!workspace) throw new DomainError(400, "INVITATION_INVALID");
+      const email = req.body.email.trim().toLowerCase();
+      const hash = createHash("sha256").update(req.body.token).digest("hex");
+      await withTenant(pool, workspace, async (tx) => {
+        const life = (
+          await tx.query<{ lifecycle: string }>(
+            "SELECT lifecycle FROM workspaces WHERE id=$1 FOR UPDATE",
+            [workspace],
+          )
+        ).rows[0];
+        if (life?.lifecycle !== "active") {
+          throw new DomainError(409, "INVITATION_INVALID");
+        }
+        const row = (
+          await tx.query(
+            `SELECT i.id
+               FROM invitations i
+               JOIN memberships m
+                 ON m.id=i.invited_by AND m.workspace_id=i.workspace_id
+              WHERE i.token_hash=$1 AND lower(i.email)=lower($2)
+              FOR UPDATE OF i`,
+            [hash, email],
+          )
+        ).rows[0];
+        const fresh = (
+          await tx.query(
+            `SELECT i.id
+               FROM invitations i
+               JOIN memberships m
+                 ON m.id=i.invited_by AND m.workspace_id=i.workspace_id
+              WHERE i.id=$1 AND i.accepted_at IS NULL AND i.expires_at>now()
+                AND m.state='active' AND m.role IN ('admin','owner')`,
+            [row?.id ?? null],
+          )
+        ).rows[0];
+        if (!fresh) throw new DomainError(409, "INVITATION_INVALID");
+        const existing = await authPool.query(
+          'SELECT id FROM "user" WHERE lower(email)=lower($1)',
+          [email],
+        );
+        if (existing.rowCount) throw new DomainError(409, "ACCOUNT_EXISTS");
+        await auth.api.signUpEmail({
+          body: { email, password: req.body.password, name: req.body.name },
+        });
+      });
+      return privateReply(reply).code(201).send({ created: true });
+    },
+  );
+  app.post<{ Body: Static<typeof AcceptInput> }>(
+    "/api/v1/account/invitations/accept",
+    { schema: { body: AcceptInput } },
+    async (req, reply) => {
+      requirePublicOrigin(req, config);
+      if (req.headers.authorization !== undefined) {
+        throw new DomainError(401, "AUTH_REQUIRED");
+      }
+      const session = await auth.api.getSession({
+        headers: fromNodeHeaders(req.headers),
+        query: { disableCookieCache: true, disableRefresh: true },
+      });
+      if (!session?.user.email) throw new DomainError(401, "AUTH_REQUIRED");
+      const accepted = await service.acceptInvite(
+        session.user.id,
+        session.user.email,
+        req.body.token,
+      );
+      return privateReply(reply).send(accepted);
+    },
   );
 }

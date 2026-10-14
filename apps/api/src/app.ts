@@ -289,7 +289,7 @@ export async function buildApp(
       authPool,
       portability?.transfers,
     );
-    await registerAdministration(app, auth, authPool, pool);
+    await registerAdministration(app, auth, authPool, pool, config);
     await registerGovernance(app, config, auth, authPool, pool);
     const attachments = await registerAttachments(
       app,

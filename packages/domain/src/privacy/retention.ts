@@ -14,13 +14,14 @@ import type { PrivacyService } from "./deletion.js";
 
 const DAY = 86_400_000;
 const READ =
-  "SELECT retention_days, settings_version, pending_retention_days, retention_delete_after FROM workspaces WHERE id=$1";
+  "SELECT retention_days, settings_version, pending_retention_days, retention_delete_after, mode FROM workspaces WHERE id=$1";
 
 type Row = {
   retention_days: number;
   settings_version: number;
   pending_retention_days: number | null;
   retention_delete_after: Date | string | null;
+  mode?: string;
 };
 export type RetentionView = ReturnType<typeof present>;
 
@@ -91,6 +92,11 @@ export class RetentionService {
         if (!row) throw new DomainError(404, "NOT_FOUND");
         if (Number(row.settings_version) !== input.expected_version)
           throw new DomainError(409, "VERSION_CONFLICT");
+        if (row.mode === "saas" && input.days > 90) {
+          throw new DomainError(429, "QUOTA_EXCEEDED", {
+            resource: "retentionDays",
+          });
+        }
         const active = Number(row.retention_days);
         let days = active;
         let pending: number | null = null;

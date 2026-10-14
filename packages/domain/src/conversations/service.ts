@@ -408,10 +408,21 @@ export class ConversationsService {
           throw new DomainError(409, "ACTIVE_CONVERSATION_EXISTS", {
             conversation_id: active.id,
           });
+        const closed = (
+          await tx.query(
+            "SELECT id FROM conversations WHERE visitor_id=$1 AND site_id=$2 AND status IN('resolved','spam') ORDER BY resolved_at DESC NULLS LAST, created_at DESC, id DESC LIMIT 1",
+            [actor.visitorId, actor.siteId],
+          )
+        ).rows[0];
         const row = (
           await tx.query(
-            "INSERT INTO conversations(workspace_id,site_id,visitor_id)VALUES($1,$2,$3)RETURNING *",
-            [actor.workspaceId, actor.siteId, actor.visitorId],
+            "INSERT INTO conversations(workspace_id,site_id,visitor_id,previous_id)VALUES($1,$2,$3,$4)RETURNING *",
+            [
+              actor.workspaceId,
+              actor.siteId,
+              actor.visitorId,
+              closed?.id ?? null,
+            ],
           )
         ).rows[0];
         const result = await this.append(tx, current, row, input.first_message);

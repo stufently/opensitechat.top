@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from "pg";
+import { DomainError } from "../../contracts/src/common.js";
 export type TenantIsolation = "read committed" | "repeatable read";
 export type TenantTx = PoolClient & { readonly workspaceId: string };
 export async function withTenant<T>(
@@ -28,6 +29,21 @@ export async function withTenant<T>(
     return result;
   } catch (e) {
     await client.query("ROLLBACK");
+    if (
+      e &&
+      typeof e === "object" &&
+      "code" in e &&
+      e.code === "P0001" &&
+      "message" in e &&
+      typeof e.message === "string"
+    ) {
+      const match =
+        /^quota_exceeded:(sites|staff|storageBytes|knowledgeSources|knowledgeChunks|monthlyDialogs)$/.exec(
+          e.message,
+        );
+      if (match)
+        throw new DomainError(429, "QUOTA_EXCEEDED", { resource: match[1] });
+    }
     throw e;
   } finally {
     client.release();

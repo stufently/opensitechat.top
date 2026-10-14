@@ -305,6 +305,16 @@ const PORTABILITY_RUNTIME_FUNCTIONS: readonly PrivacyFunction[] = [
   fn("public.portability_worker_retry(uuid,integer,text)", true),
 ];
 
+const FREE_QUOTA_FUNCTIONS: readonly PrivacyFunction[] = [
+  fn("public.quota_retention_guard()", false),
+  fn("public.quota_staff_email_occupied(text)", true),
+  fn("public.quota_authenticated_invitee(text,text)", true),
+  fn("public.quota_utc_month(timestamp with time zone)", false),
+  fn("public.quota_usage_snapshot(uuid)", true),
+  fn("public.quota_dimensions_violations(jsonb)", true),
+  fn("public.quota_resource_guard()", true),
+];
+
 async function approvedFunctions(
   client: PoolClient,
 ): Promise<readonly PrivacyFunction[]> {
@@ -344,9 +354,17 @@ async function approvedFunctions(
     "SELECT 1 FROM public.schema_migrations WHERE version=$1",
     ["0047-portability-runtime.sql"],
   );
-  return runtime.rowCount === 1
-    ? [...withTransfers, ...PORTABILITY_RUNTIME_FUNCTIONS]
-    : withTransfers;
+  const withRuntime =
+    runtime.rowCount === 1
+      ? [...withTransfers, ...PORTABILITY_RUNTIME_FUNCTIONS]
+      : withTransfers;
+  const free = await client.query(
+    "SELECT 1 FROM public.schema_migrations WHERE version=$1",
+    ["0048-free-quotas.sql"],
+  );
+  return free.rowCount === 1
+    ? [...withRuntime, ...FREE_QUOTA_FUNCTIONS]
+    : withRuntime;
 }
 
 function fn(signature: string, securityDefiner: boolean): PrivacyFunction {
@@ -643,6 +661,11 @@ async function assertPrivacyRelations(
 ): Promise<void> {
   // Literal application-owned catalog; archive contents never select owners.
   const catalog = [
+    {
+      migration: "0048-free-quotas.sql",
+      name: "quota_dialog_months",
+      alter: "ALTER TABLE public.quota_dialog_months OWNER TO osc_privacy",
+    },
     {
       migration: "0044-portability.sql",
       name: "portability_export_provenance",

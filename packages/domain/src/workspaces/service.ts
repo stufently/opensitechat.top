@@ -144,31 +144,89 @@ export class WorkspacesService {
     actor: Member,
     input: { email: string; role: "admin" | "agent" },
   ) {
-    return memberTx(this.pool, actor, async (tx, a) => {
-      requireRole(a, "admin");
-      const token = `${a.workspaceId}.${randomBytes(32).toString("base64url")}`,
-        hash = createHash("sha256").update(token).digest("hex");
-      const row = (
-        await tx.query(
-          "INSERT INTO invitations(workspace_id,email,role,token_hash,expires_at,invited_by)VALUES($1,$2,$3,$4,now()+interval'7 days',$5)RETURNING id",
-          [
-            a.workspaceId,
-            input.email.trim().toLowerCase(),
-            input.role,
-            hash,
-            a.membershipId,
-          ],
+    return memberTx(
+      this.pool,
+      actor,
+      async (tx, a) => {
+        requireRole(a, "admin");
+        const email = input.email.trim().toLowerCase();
+        if (
+          (
+            await tx.query(
+              "SELECT public.quota_staff_email_occupied($1) AS occupied",
+              [email],
+            )
+          ).rows[0]?.occupied ||
+          (
+            await tx.query(
+              "SELECT id FROM invitations WHERE lower(email)=$1 AND accepted_at IS NULL AND expires_at>now()",
+              [email],
+            )
+          ).rowCount
         )
-      ).rows[0];
-      await audit(tx, a, "invitation.created", row.id);
-      return { id: row.id, token };
-    });
+          throw new DomainError(409, "INVITATION_EXISTS");
+        const token = `${a.workspaceId}.${randomBytes(32).toString("base64url")}`,
+          hash = createHash("sha256").update(token).digest("hex");
+        const row = (
+          await tx.query(
+            "INSERT INTO invitations(workspace_id,email,role,token_hash,expires_at,invited_by)VALUES($1,$2,$3,$4,now()+interval'7 days',$5)RETURNING id",
+            [a.workspaceId, email, input.role, hash, a.membershipId],
+          )
+        ).rows[0];
+        await audit(tx, a, "invitation.created", row.id);
+        return { id: row.id, token };
+      },
+      true,
+    );
+  }
+  async reissueInvite(actor: Member, id: string) {
+    return memberTx(
+      this.pool,
+      actor,
+      async (tx, a) => {
+        requireRole(a, "owner");
+        const invitation = (
+          await tx.query("SELECT * FROM invitations WHERE id=$1 FOR UPDATE", [
+            id,
+          ])
+        ).rows[0];
+        if (!invitation) throw new DomainError(404, "NOT_FOUND");
+        if (invitation.accepted_at)
+          throw new DomainError(409, "INVITATION_INVALID");
+        const token = `${a.workspaceId}.${randomBytes(32).toString("base64url")}`;
+        const hash = createHash("sha256").update(token).digest("hex");
+        await tx.query(
+          "UPDATE invitations SET token_hash=$2,expires_at=CASE WHEN expires_at>now() THEN expires_at ELSE now()+interval '7 days' END WHERE id=$1",
+          [id, hash],
+        );
+        await audit(tx, a, "invitation.reissued", id);
+        return { id, token };
+      },
+      true,
+    );
   }
   async acceptInvite(userId: string, email: string, token: string) {
     const workspace = token.split(".")[0]!;
     if (!/^[0-9a-f-]{36}$/i.test(workspace))
       throw new DomainError(400, "INVITATION_INVALID");
     return withTenant(this.pool, workspace, async (tx) => {
+      const state = (
+        await tx.query(
+          "SELECT lifecycle FROM workspaces WHERE id=$1 FOR UPDATE",
+          [workspace],
+        )
+      ).rows[0];
+      if (state?.lifecycle !== "active")
+        throw new DomainError(404, "NOT_FOUND");
+      if (
+        !(
+          await tx.query(
+            "SELECT public.quota_authenticated_invitee($1,$2) AS allowed",
+            [userId, email],
+          )
+        ).rows[0]?.allowed
+      )
+        throw new DomainError(403, "EMAIL_VERIFICATION_REQUIRED");
       const hash = createHash("sha256").update(token).digest("hex");
       const row = (
         await tx.query(
@@ -180,16 +238,16 @@ export class WorkspacesService {
         !row ||
         row.accepted_at ||
         new Date(row.expires_at).getTime() < Date.now() ||
-        row.email !== email.toLowerCase()
+        row.email.toLowerCase() !== email.trim().toLowerCase()
       )
         throw new DomainError(409, "INVITATION_INVALID");
+      await tx.query("UPDATE invitations SET accepted_at=now()WHERE id=$1", [
+        row.id,
+      ]);
       await tx.query(
         "INSERT INTO memberships(workspace_id,user_id,role)VALUES($1,$2,$3)ON CONFLICT(workspace_id,user_id)DO UPDATE SET state='active',role=CASE WHEN memberships.role='owner'THEN'owner'ELSE EXCLUDED.role END",
         [workspace, userId, row.role],
       );
-      await tx.query("UPDATE invitations SET accepted_at=now()WHERE id=$1", [
-        row.id,
-      ]);
       return { workspace_id: workspace };
     });
   }

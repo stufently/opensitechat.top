@@ -1,0 +1,97 @@
+[
+  {
+    "path": "apps/api/src/app.ts",
+    "sha256": "3de79996442aa427581c0dace45bd6aa57cc01a2de186f465ab69626c4fb85a1",
+    "bytes": 14303
+  },
+  {
+    "path": "apps/api/src/routes/administration.ts",
+    "sha256": "045ed197d95c8904093589bc67844181c3abd8b5a4fe7f363382eedc4cf2e94d",
+    "bytes": 11003
+  },
+  {
+    "path": "apps/dashboard/src/i18n.ts",
+    "sha256": "9a656f3c7603b43e2373d125d7205b4a4050af79d37d13002bd42e34ef17e1df",
+    "bytes": 31776
+  },
+  {
+    "path": "apps/dashboard/src/main.tsx",
+    "sha256": "166e8c87e9329ddd6f373644e70e960b1ebb5a9e63897769f73e900867ecd934",
+    "bytes": 54013
+  },
+  {
+    "path": "apps/dashboard/src/quotas.tsx",
+    "sha256": "7c1a87bc1e8f3fa75def4bab2962abf14a1e649b682ad7d9b24d95b83420192d",
+    "bytes": 10876
+  },
+  {
+    "path": "packages/db/migrations/0048-free-quotas.sql",
+    "sha256": "b550c0bc55b5fcf050139c1e1c03a4d2f46f958c612e6f99dddc2dbd75590cb2",
+    "bytes": 163198
+  },
+  {
+    "path": "packages/db/src/tenant-transaction.ts",
+    "sha256": "e73be9e175d0ed18014668515e72fc1c9ac38862216260fdd28f495b87f4d508",
+    "bytes": 1708
+  },
+  {
+    "path": "packages/domain/src/conversations/service.ts",
+    "sha256": "88ef24c834a48868bc59ae9f55b934f3ec156e564f9a576a082f71ff3228220a",
+    "bytes": 34498
+  },
+  {
+    "path": "packages/domain/src/privacy/retention.ts",
+    "sha256": "932d82237f830991171b5d01ae9b6b1aaa817cfde8430a6d86051ad5235d6a64",
+    "bytes": 8856
+  },
+  {
+    "path": "packages/domain/src/quotas/policy.ts",
+    "sha256": "069d75ec5a355076e11d2f02db6236cfd12c804076ab58e18f9552758eba2d59",
+    "bytes": 3982
+  },
+  {
+    "path": "packages/domain/src/quotas/usage.ts",
+    "sha256": "f4d2b36024eafb0684802ec4e0c50393ff80330e55a9320c7aff7c0468628b97",
+    "bytes": 3567
+  },
+  {
+    "path": "packages/domain/src/workspaces/service.ts",
+    "sha256": "538dcbcddd75c5a3d760dd67c4f7fbe93dc66e11bbbf1f4a5b7b3e97d8373727",
+    "bytes": 9604
+  },
+  {
+    "path": "scripts/operations/privacy-ownership.ts",
+    "sha256": "6047310ba7ceef29f5accdf42d90ff9342b9ada027f238216ef7d0c60716397a",
+    "bytes": 27649
+  },
+  {
+    "path": "tests/cloud-quota-policy.test.ts",
+    "sha256": "ba4074649c4808a61916a0cf961cee5d1094f1eb5daf2e8927404b0e6be9e4df",
+    "bytes": 2695
+  },
+  {
+    "path": "tests/e2e/free-quota.spec.ts",
+    "sha256": "e5317b39e44010f64be6b71c45b793c665f3c7852f31e3a4005b581980c52723",
+    "bytes": 4182
+  },
+  {
+    "path": "tests/integration/free-quota-admission.test.ts",
+    "sha256": "b9011102d21dba56ec38e6881aec3e5d4f8f6bb755a8ee0a8f81c9b788689b1a",
+    "bytes": 6704
+  },
+  {
+    "path": "tests/integration/free-quota-api.test.ts",
+    "sha256": "83305316b687aa0395979b6aa36af0e2e47b8ebfcfa331f585cf261c62cb9d6e",
+    "bytes": 8076
+  },
+  {
+    "path": "tests/integration/free-quota-hooks.test.ts",
+    "sha256": "4008e73805d8da4e9b84d50a9fe5e585ed2a1032c9783319062ae6db385ad0a7",
+    "bytes": 7672
+  },
+  {
+    "path": "tests/integration/free-quota-resources.test.ts",
+    "sha256": "5b972078e990c00854bdfec329e0d1b0edbbfa43230e3d1462a34e038fd58daa",
+    "bytes": 5650
+  }
+]

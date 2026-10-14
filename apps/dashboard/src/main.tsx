@@ -33,6 +33,12 @@ import {
   Send,
   PanelRight,
 } from "lucide-react";
+import {
+  InvitationAccept,
+  InvitationRegister,
+  TeamPage,
+  UsagePage,
+} from "./quotas.js";
 import { PortabilityPage } from "./portability.js";
 import { IntegrationsPage } from "./integrations.js";
 import { OwnershipPage } from "./governance.js";
@@ -149,6 +155,15 @@ function DeletionJobRoute() {
 }
 function App() {
   const { t } = useTranslation();
+  const [inviteToken, setInviteToken] = useState(() => {
+    const hash = window.location.hash.replace(/^#/, "");
+    return new URLSearchParams(hash).get("invite") ?? "";
+  });
+  useEffect(() => {
+    if (!window.location.hash.includes("invite=")) return;
+    const next = `${window.location.pathname}${window.location.search}`;
+    window.history.replaceState(null, "", next);
+  }, []);
   const session = useQuery({
       queryKey: ["session"],
       queryFn: () => api("/api/auth/get-session"),
@@ -171,7 +186,21 @@ function App() {
       </main>
     );
   if (!setup.data?.installed) return <Auth setup setupStatus={setup.data} />;
-  if (!session.data?.user) return <Auth />;
+  if (!session.data?.user) return <Auth inviteToken={inviteToken} />;
+  if (inviteToken)
+    return (
+      <div className="auth-layout">
+        <main>
+          <div className="auth-top">
+            <Language />
+          </div>
+          <InvitationAccept
+            token={inviteToken}
+            onDone={() => setInviteToken("")}
+          />
+        </main>
+      </div>
+    );
   return (
     <SecurityBoundary>
       <Shell user={session.data.user} />
@@ -181,9 +210,11 @@ function App() {
 function Auth({
   setup = false,
   setupStatus,
+  inviteToken = "",
 }: {
   setup?: boolean;
   setupStatus?: SetupStatusValue;
+  inviteToken?: string;
 }) {
   const { t } = useTranslation();
   const [challenge, setChallenge] = useState(false);
@@ -253,6 +284,8 @@ function Auth({
               navigate("/");
             }}
           />
+        ) : inviteToken ? (
+          <InvitationRegister token={inviteToken} />
         ) : (
           <form onSubmit={submit}>
             <span className="eyebrow">
@@ -418,6 +451,18 @@ function Shell({ user }: { user: { name: string; email: string } }) {
             <Inbox size={19} />
             {t("inbox")}
           </NavLink>
+          {(w.role === "owner" || w.role === "admin") && (
+            <NavLink to="/usage">
+              <Globe size={19} />
+              {t("usage")}
+            </NavLink>
+          )}
+          {(w.role === "owner" || w.role === "admin") && (
+            <NavLink to="/team">
+              <Globe size={19} />
+              {t("team")}
+            </NavLink>
+          )}
           {w.role !== "agent" && (
             <NavLink to="/knowledge">
               <Globe size={19} />
@@ -559,6 +604,26 @@ function Shell({ user }: { user: { name: string; email: string } }) {
             }
           />
           <Route path="/sites" element={<Sites key={w.id} workspace={w} />} />
+          <Route
+            path="/usage"
+            element={
+              w.role === "owner" || w.role === "admin" ? (
+                <UsagePage key={w.id} workspace={w} />
+              ) : (
+                <Navigate to="/inbox" replace />
+              )
+            }
+          />
+          <Route
+            path="/team"
+            element={
+              w.role === "owner" || w.role === "admin" ? (
+                <TeamPage key={w.id} workspace={w} />
+              ) : (
+                <Navigate to="/inbox" replace />
+              )
+            }
+          />
           <Route
             path="/inbox"
             element={<InboxPage key={w.id} workspace={w} />}

@@ -1,0 +1,166 @@
+{
+  "tests": {
+    "argv": [
+      "bash",
+      "scripts/private-runtime.sh",
+      "node_modules/.bin/vitest",
+      "run",
+      "tests/cloud-quota-policy.test.ts",
+      "tests/integration/free-quota-admission.test.ts",
+      "tests/integration/free-quota-resources.test.ts",
+      "tests/integration/free-quota-api.test.ts",
+      "tests/integration/free-quota-hooks.test.ts"
+    ],
+    "exit_code": 0,
+    "seconds": 15.9,
+    "summary": [
+      "Test Files  5 passed (5)",
+      "Tests  18 passed (18)",
+      "Duration  15.45s (tests 59%, import 31%, transform 10%)"
+    ]
+  },
+  "types": {
+    "argv": [
+      "bash",
+      "scripts/private-runtime.sh",
+      "node_modules/.bin/tsc",
+      "--noEmit"
+    ],
+    "exit_code": 0,
+    "seconds": 1.31
+  },
+  "lint": {
+    "argv": [
+      "bash",
+      "scripts/private-runtime.sh",
+      "node_modules/.bin/biome",
+      "check",
+      "."
+    ],
+    "exit_code": 0,
+    "seconds": 0.32,
+    "warnings": 27,
+    "infos": 21,
+    "errors": 0
+  },
+  "build": {
+    "argv": [
+      "bash",
+      "scripts/private-runtime.sh",
+      "node_modules/.bin/tsx",
+      "scripts/build.ts"
+    ],
+    "exit_code": 0,
+    "seconds": 1.33
+  },
+  "source_hashes": {
+    "files": 19,
+    "mismatches": []
+  },
+  "status": "paused_for_user_server_reboot",
+  "task15_complete": false,
+  "browser": {
+    "tests": 2,
+    "passed": 2,
+    "projects": [
+      "chromium"
+    ],
+    "locales": [
+      "en",
+      "ru"
+    ],
+    "duration_seconds": 9.3
+  },
+  "helper_verification": [
+    {
+      "name": "types",
+      "argv": [
+        "pnpm",
+        "typecheck"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 1.74,
+      "log": "reboot-final-types.log"
+    },
+    {
+      "name": "lint",
+      "argv": [
+        "pnpm",
+        "exec",
+        "biome",
+        "check",
+        "packages/domain/src/quotas/policy.ts",
+        "packages/db/src/tenant-transaction.ts",
+        "packages/domain/src/workspaces/service.ts",
+        "scripts/operations/privacy-ownership.ts",
+        "tests/cloud-quota-policy.test.ts",
+        "tests/integration/free-quota-admission.test.ts",
+        "tests/integration/free-quota-resources.test.ts",
+        "apps/api/src/routes/administration.ts",
+        "apps/api/src/app.ts",
+        "packages/domain/src/quotas/usage.ts",
+        "tests/integration/free-quota-api.test.ts",
+        "packages/domain/src/conversations/service.ts",
+        "packages/domain/src/privacy/retention.ts",
+        "tests/integration/free-quota-hooks.test.ts",
+        "apps/dashboard/src/quotas.tsx",
+        "apps/dashboard/src/main.tsx",
+        "apps/dashboard/src/i18n.ts",
+        "tests/e2e/free-quota.spec.ts"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 0.24,
+      "log": "reboot-final-lint.log"
+    },
+    {
+      "name": "build",
+      "argv": [
+        "pnpm",
+        "build"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 1.79,
+      "log": "reboot-final-build.log"
+    },
+    {
+      "name": "tests",
+      "argv": [
+        "pnpm",
+        "test",
+        "tests/cloud-quota-policy.test.ts",
+        "tests/integration/free-quota-admission.test.ts",
+        "tests/integration/free-quota-resources.test.ts",
+        "tests/integration/free-quota-api.test.ts",
+        "tests/integration/free-quota-hooks.test.ts"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 14.94,
+      "log": "reboot-final-tests.log"
+    }
+  ],
+  "owner_restore_verified": false,
+  "independent_review_completed": false,
+  "remaining": [
+    "real trusted SaaS quota factory and production runtime seams",
+    "exact reservation SaaS workspace cap and SQL domain-error mapping",
+    "monthly ledger insertion efficiency",
+    "staff accept/reissue issuer/expiry/reactivation hardening and actual SaaS verified-email HTTP/MFA flows",
+    "physical storage cleanup relief and archived-only safe KB GC",
+    "8000 retained-chunk boundary across versions",
+    "trusted temporary budget configuration wiring",
+    "real 22-family SaaS -> selfhost -> SaaS roundtrip",
+    "privacy fixed-owner verification and actual no-owner restore",
+    "appropriate broader regression and Firefox/WebKit coverage",
+    "bounded native review and Task15 final acceptance",
+    "Task16 and Task17"
+  ],
+  "immutable_migrations": {
+    "checked": 47,
+    "mismatches": []
+  },
+  "runtime": {
+    "helper_active_owned_jobs": 0,
+    "leader_socket_exists": false,
+    "root_verification_completed": true
+  }
+}
