@@ -1,5 +1,8 @@
 # OpenSiteChat v1 Implementation Plan
 
+> Final local implementation/acceptance status (2026-10-14): see the [completion plan](2026-10-13-opensitechat-completion.md) and [final evidence](../../acceptance/task17-final/report.md). The original task lists below are retained as planning history. Dedicated production CLI authorization, live quality/pilots, external infrastructure/legal declarations and public publishing remain owner-deferred; final Grok review timed out and is not approval.
+
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Реализовать свой чат с бесплатной самостоятельной установкой и SaaS, общей панелью, ИИ и переносом данных.

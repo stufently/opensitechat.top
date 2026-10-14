@@ -490,7 +490,7 @@
   ],
   "cleanup": {
     "final_browser_resources_closed": true,
-    "task_logged_stopped_load_containers_removed": 12,
+    "task_logged_stopped_load_containers_removed": 14,
     "foreign_resources_changed": false
   }
 }
