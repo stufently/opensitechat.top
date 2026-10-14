@@ -60,9 +60,16 @@ export async function activationSnapshot(
   ).rows;
   return digest({ identity, config, versions });
 }
+interface ApprovalSettings {
+  site_id: string;
+  knowledge_version: number;
+  approved_knowledge_version: number | null;
+  approved_identity: AIProviderIdentity | null;
+  approved_snapshot_sha256: string | null;
+}
 export async function approvalCurrent(
   tx: TenantTx,
-  settings: any,
+  settings: ApprovalSettings,
   identity: AIProviderIdentity | null,
 ) {
   return Boolean(

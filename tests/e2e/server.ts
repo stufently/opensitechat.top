@@ -30,21 +30,97 @@ import { enrollLocalTransferGateLedger } from "../../packages/adapters/src/porta
 import { createPrivacyRuntime } from "../../apps/api/src/privacy-runtime.js";
 import { enrollLocalTombstoneStore } from "../../packages/adapters/src/privacy/tombstones.js";
 import { createStorage } from "../../apps/api/src/storage.js";
-import { mkdtemp, chmod, rm } from "node:fs/promises";
+import { mkdtemp, chmod, rm, writeFile } from "node:fs/promises";
 process.env.TMPDIR = "/var/tmp";
+process.umask(0o077);
+const closedPools = new WeakMap<Pool, Promise<void>>();
+function closePool(pool: Pool) {
+  const previous = closedPools.get(pool);
+  if (previous) return previous;
+  const closing = pool.end();
+  closedPools.set(pool, closing);
+  return closing;
+}
+const cleanupTasks: Array<() => Promise<unknown>> = [];
+const privateDirectories: string[] = [];
+const ownedDatabaseNames: string[] = [];
+let cleaning: Promise<void> | undefined;
+async function resourceJournal(phase: "starting" | "ready" | "closed") {
+  if (process.env.OSC_BROWSER_RESOURCE_JOURNAL)
+    await writeFile(
+      process.env.OSC_BROWSER_RESOURCE_JOURNAL,
+      JSON.stringify({
+        phase,
+        databases: ownedDatabaseNames,
+        directories: privateDirectories,
+      }),
+      { mode: 0o600 },
+    );
+}
+async function privateDirectory(prefix: string) {
+  const directory = await mkdtemp(prefix);
+  privateDirectories.push(directory);
+  await chmod(directory, 0o700);
+  await resourceJournal("starting");
+  return directory;
+}
+function cleanup() {
+  if (cleaning) return cleaning;
+  cleaning = (async () => {
+    const failures: unknown[] = [];
+    for (const close of cleanupTasks) {
+      try {
+        await close();
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    for (const directory of privateDirectories) {
+      try {
+        await rm(directory, { recursive: true, force: true });
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    await resourceJournal("closed");
+    if (failures.length) throw new Error("BROWSER_FIXTURE_CLEANUP_FAILED");
+  })();
+  return cleaning;
+}
+for (const signal of ["SIGTERM", "SIGINT"] as const)
+  process.once(signal, () => {
+    void cleanup().then(
+      () => process.exit(0),
+      () => process.exit(1),
+    );
+  });
+for (const event of ["uncaughtException", "unhandledRejection"] as const)
+  process.once(event, () => {
+    console.error("Browser fixture startup or runtime failed");
+    void cleanup().finally(() => process.exit(1));
+  });
 const database = attachmentDatabase();
-const storagePath = await mkdtemp("/var/tmp/osc-browser-files-");
-const privacyJournalDirectory = await mkdtemp(
+ownedDatabaseNames.push(
+  new URL(database.config.migrationUrl).pathname.slice(1),
+);
+cleanupTasks.unshift(() => database.stop());
+await resourceJournal("starting");
+const storagePath = await privateDirectory("/var/tmp/osc-browser-files-");
+const privacyJournalDirectory = await privateDirectory(
   "/var/tmp/osc-test-privacy-journal-",
 );
-const privacyJournalMirror = await mkdtemp("/var/tmp/osc-test-privacy-mirror-");
+const privacyJournalMirror = await privateDirectory(
+  "/var/tmp/osc-test-privacy-mirror-",
+);
 await chmod(storagePath, 0o700);
 await chmod(privacyJournalDirectory, 0o700);
 await chmod(privacyJournalMirror, 0o700);
-const portabilityRoot = await mkdtemp("/var/tmp/osc-browser-spool-");
+const portabilityRoot = await privateDirectory("/var/tmp/osc-browser-spool-");
 const portabilitySpool = `${portabilityRoot}/spool`;
-const transferDirectory = await mkdtemp("/var/tmp/osc-browser-gates-");
-const transferMirror = await mkdtemp("/var/tmp/osc-browser-gates-mirror-");
+const transferDirectory = await privateDirectory("/var/tmp/osc-browser-gates-");
+const transferMirror = await privateDirectory(
+  "/var/tmp/osc-browser-gates-mirror-",
+);
 const privacyOriginId = randomUUID();
 const transferCoverage = await enrollLocalTransferGateLedger({
   directory: transferDirectory,
@@ -82,8 +158,11 @@ const c = {
   runtimeOriginId: privacyCoverage.origin_id,
 };
 await database.start();
+if (process.env.OSC_BROWSER_FAIL_STARTUP === "database")
+  throw new Error("SYNTHETIC_STARTUP_FAILURE");
 const owner = await memberFixture("owner", undefined, c),
   pool = new Pool({ connectionString: c.tenantUrl });
+cleanupTasks.unshift(() => closePool(pool));
 await database.root.query(
   "INSERT INTO installation(id,claim,owner_id,workspace_id)VALUES(1,$1,$2,$3)",
   [randomUUID(), owner.actor.userId, owner.actor.workspaceId],
@@ -144,6 +223,7 @@ await new AIService(pool, providers).configure(owner.actor, site.id, {
   call_limit: 1000,
 });
 const authPool = new Pool({ connectionString: c.authUrl });
+cleanupTasks.unshift(() => closePool(authPool));
 const secondWorkspace = (
   await authPool.query("SELECT create_workspace($1,$2,$3)AS id", [
     owner.actor.userId,
@@ -156,14 +236,15 @@ const identityKey = await new VisitorService(
   authPool,
   c,
 ).rotateIdentityKey(owner.actor, site.id);
-await authPool.end();
-await pool.end();
+await closePool(authPool);
+await closePool(pool);
 const root = new Pool({ connectionString: c.migrationUrl });
+cleanupTasks.unshift(() => closePool(root));
 await root.query(
   "INSERT INTO installation(id,claim,owner_id,workspace_id)VALUES(1,$1,$2,$3)ON CONFLICT DO NOTHING",
   [randomUUID(), owner.actor.userId, owner.actor.workspaceId],
 );
-await root.end();
+await closePool(root);
 const mailbox: { url: string; purpose: string }[] = [];
 const webhookPort: WebhookPort = {
   async validate() {},
@@ -174,6 +255,8 @@ const webhookPort: WebhookPort = {
 };
 const attachmentTenant = new Pool({ connectionString: c.tenantUrl, max: 4 }),
   attachmentJobs = new Pool({ connectionString: c.jobUrl, max: 2 });
+cleanupTasks.unshift(() => attachmentTenant.end());
+cleanupTasks.unshift(() => attachmentJobs.end());
 const privacyRuntime = await createPrivacyRuntime(
   c,
   attachmentTenant,
@@ -181,18 +264,22 @@ const privacyRuntime = await createPrivacyRuntime(
   createStorage(c),
   async () => false,
 );
+cleanupTasks.unshift(() => privacyRuntime.stop());
 const portabilityAuth = new Pool({ connectionString: c.authUrl, max: 3 });
+cleanupTasks.unshift(() => portabilityAuth.end());
 const transferRuntime = await createTransferRuntime(
   c,
   attachmentTenant,
   attachmentJobs,
 );
+cleanupTasks.unshift(() => transferRuntime.stop());
 const portabilityAuthority = await startPortabilityBrowserAuthority(
   c,
   attachmentJobs,
   portabilityAuth,
   transferRuntime,
 );
+cleanupTasks.unshift(() => portabilityAuthority.stop());
 const portabilityRuntime = createPortabilityRuntime(
   c,
   attachmentTenant,
@@ -204,6 +291,7 @@ const portabilityRuntime = createPortabilityRuntime(
   { transferHttps: portabilityAuthority.https },
 );
 if (!portabilityRuntime) throw new Error("PORTABILITY_RUNTIME_REQUIRED");
+cleanupTasks.unshift(() => portabilityRuntime.stop());
 const app = await buildApp(
   c,
   providers,
@@ -214,12 +302,40 @@ const app = await buildApp(
   },
   { webhookPort, transferHttps: portabilityAuthority.https },
 );
+cleanupTasks.unshift(() => app.close());
+let fixturesReady = false;
+app.get("/test/fixtures-ready", async (_request, reply) => {
+  return reply.code(fixturesReady ? 200 : 503).send({ ready: fixturesReady });
+});
 await app.listen({ port: 6432, host: "127.0.0.1" });
+// Cloud and self-hosted installations must not share a database or schedulers.
+const cloudDatabase = attachmentDatabase();
+ownedDatabaseNames.push(
+  new URL(cloudDatabase.config.migrationUrl).pathname.slice(1),
+);
+cleanupTasks.unshift(() => cloudDatabase.stop());
+await resourceJournal("starting");
+await cloudDatabase.start();
+const cloudBootstrapOwner = await cloudDatabase.member();
+await cloudDatabase.root.query(
+  "INSERT INTO installation(id,claim,owner_id,workspace_id)VALUES(1,$1,$2,$3)",
+  [
+    randomUUID(),
+    cloudBootstrapOwner.actor.userId,
+    cloudBootstrapOwner.actor.workspaceId,
+  ],
+);
+const cloudStorage = await privateDirectory(
+  "/var/tmp/osc-browser-cloud-files-",
+);
+await chmod(cloudStorage, 0o700);
 const cloudMailbox = await startTLSMailbox(6434);
+cleanupTasks.unshift(() => cloudMailbox.stop());
 let domainProofToken = "";
 const cloudApp = await buildApp(
   {
-    ...c,
+    ...cloudDatabase.config,
+    storagePath: cloudStorage,
     publicUrl: "http://localhost:6442",
     widgetUrl: "http://localhost:6442",
     mode: "saas",
@@ -235,6 +351,7 @@ const cloudApp = await buildApp(
     },
   },
 );
+cleanupTasks.unshift(() => cloudApp.close());
 cloudApp.get<{ Querystring: { email: string } }>("/test/mail", async (req) => ({
   url: cloudMailbox.verificationURL(req.query.email),
 }));
@@ -251,6 +368,7 @@ const portabilityWorker = startPortabilityWorker(
   portabilityRuntime.service,
   () => false,
 );
+cleanupTasks.unshift(() => portabilityWorker.stop());
 if (!privacyRuntime.writerOptions)
   throw new Error("PRIVACY_WRITER_OPTIONS_REQUIRED");
 const attachmentWorker = startAttachmentWorker(
@@ -259,6 +377,7 @@ const attachmentWorker = startAttachmentWorker(
   createStorage(c),
   privacyRuntime.writerOptions,
 );
+cleanupTasks.unshift(() => attachmentWorker.stop());
 // Test-owned scheduling control. History-seeded range fixtures use retention_days=1
 // so production privacy_begin_range accepts 2019/2020 cutoffs. Automatic retention
 // must skip only those workspace IDs. privacy.tick still claims and purges through
@@ -295,12 +414,28 @@ const privacyWorker = startPrivacyWorker(
   privacyJobs,
   async () => false,
 );
+cleanupTasks.unshift(() => privacyWorker.stop());
 // The single-worker browser suite shares this disposable Owner. Retire only
 // their prior active assignments at the next scenario's explicit fixture read.
 const conversations = new ConversationsService(attachmentTenant, {
   hashingKey: c.hashingKey,
 });
 async function retirePreviousOwnerAssignments() {
+  // Scenarios share one synthetic Owner/site/IP. Reset their test-only admission
+  // state at the explicit scenario boundary; limits within each scenario remain
+  // enforced by the real HTTP admission service. Dedicated two-API limit tests
+  // use independent databases and never call this fixture route.
+  await withTenant(database.root, owner.actor.workspaceId, async (tx) => {
+    await tx.query("SELECT id FROM workspaces WHERE id=$1 FOR UPDATE", [
+      owner.actor.workspaceId,
+    ]);
+    await tx.query("DELETE FROM abuse_attempts WHERE workspace_id=$1", [
+      owner.actor.workspaceId,
+    ]);
+    await tx.query("DELETE FROM abuse_subjects WHERE workspace_id=$1", [
+      owner.actor.workspaceId,
+    ]);
+  });
   const previous = await withTenant(
     attachmentTenant,
     owner.actor.workspaceId,
@@ -931,29 +1066,12 @@ const website = createServer((req, res) => {
     `<!doctype html><html lang="en"><meta charset="utf-8"><title>Widget test website</title><body><h1>Example website</h1><p>A real visitor page.</p><script src="${c.publicUrl}/widget/loader.js" data-site="${requestedSite}" defer></script></body></html>`,
   );
 });
-website.listen(6433, "127.0.0.1");
-for (const signal of ["SIGTERM", "SIGINT"] as const)
-  process.once(signal, async () => {
-    website.close();
-    await portabilityWorker.stop();
-    await portabilityRuntime.stop();
-    await portabilityAuthority.stop();
-    await transferRuntime.stop();
-    await portabilityAuth.end();
-    await privacyWorker.stop();
-    await attachmentWorker.stop();
-    await privacyRuntime.stop();
-    await cloudApp.close();
-    await cloudMailbox.stop();
-    await app.close();
-    await attachmentTenant.end();
-    await attachmentJobs.end();
-    await database.stop();
-    await rm(c.storagePath, { recursive: true, force: true });
-    await rm(privacyJournalDirectory, { recursive: true, force: true });
-    await rm(privacyJournalMirror, { recursive: true, force: true });
-    await rm(portabilityRoot, { recursive: true, force: true });
-    await rm(transferDirectory, { recursive: true, force: true });
-    await rm(transferMirror, { recursive: true, force: true });
-    process.exit(0);
-  });
+cleanupTasks.unshift(
+  () => new Promise<void>((resolve) => website.close(() => resolve())),
+);
+await new Promise<void>((resolve, reject) => {
+  website.once("error", reject);
+  website.listen(6433, "127.0.0.1", resolve);
+});
+fixturesReady = true;
+await resourceJournal("ready");

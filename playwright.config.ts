@@ -19,8 +19,9 @@ export default defineConfig({
   ],
   webServer: {
     command: "pnpm exec tsx tests/e2e/server.ts",
-    url: "http://localhost:6432/health/ready",
+    url: "http://localhost:6432/test/fixtures-ready",
     reuseExistingServer: false,
+    gracefulShutdown: { signal: "SIGTERM", timeout: 15000 },
     timeout: 30000,
     env: { TMPDIR: "/var/tmp" },
   },

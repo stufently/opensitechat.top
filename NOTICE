@@ -1,3 +1,8 @@
 OpenSiteChat
 Copyright 2026 OpenSiteChat contributors
 Licensed under the Apache License, Version 2.0.
+
+Third-party NPM dependencies retain their respective licenses and notices.
+Release artifacts include generated third-party-notices/ and sbom.spdx.json
+from the installed pinned dependency tree. The generated application inventory
+excludes base-image operating-system packages and makes no license conclusions.

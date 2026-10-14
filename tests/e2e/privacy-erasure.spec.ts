@@ -229,7 +229,7 @@ test("retention decrease shows the 14 day warning in English and Russian", async
               "A shorter retention period starts only after 14 days. The current period stays in force until then.",
             pending: (days: number) => `A change to ${days} days is waiting.`,
             exportCopy:
-              "Save your own copy before you shorten retention or delete data. This page has no archive download.",
+              "Save an archive before you shorten retention or delete data.",
           }
         : {
             days: "Сколько дней хранить каждое сообщение",
@@ -238,7 +238,7 @@ test("retention decrease shows the 14 day warning in English and Russian", async
               "Укороченный срок начинает действовать только через 14 дней. До этого работает текущий срок.",
             pending: (days: number) => `Изменение на ${days} дн. ещё ждёт.`,
             exportCopy:
-              "Сохраните свою копию до сокращения срока или удаления. На этой странице нет скачивания архива.",
+              "Сохраните архив до сокращения срока хранения или удаления данных.",
           };
     await signIn(page, fixture.email, fixture.password, locale);
     await openPrivacy(page, locale);
@@ -252,8 +252,17 @@ test("retention decrease shows the 14 day warning in English and Russian", async
       page.getByText(copy.pending(next), { exact: false }),
     ).toBeVisible();
     await expect(
-      page.getByText(copy.exportCopy, { exact: true }),
+      page.getByText(
+        `${copy.exportCopy} ${locale === "en" ? "Archives and transfer" : "Архивы и перенос"}`,
+        { exact: true },
+      ),
     ).toBeVisible();
+    await expect(
+      page.getByRole("main").getByRole("link", {
+        name: locale === "en" ? "Archives and transfer" : "Архивы и перенос",
+        exact: true,
+      }),
+    ).toHaveAttribute("href", "/portability");
     await page.context().clearCookies();
     await page.goto("/");
   }

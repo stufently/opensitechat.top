@@ -614,3 +614,199 @@ test("adopt clears pending stored after the other tab reset", async ({
     await context.close().catch(() => undefined);
   }
 });
+
+test("a peer renewal cannot overwrite the identified session before its broadcast arrives", async ({
+  browser,
+  request,
+}) => {
+  test.setTimeout(60000);
+  await request.get("http://localhost:6433/fixture");
+  const context = await browser.newContext();
+  await installHolders(context);
+  const page = await context.newPage(),
+    other = await context.newPage();
+  const csatSeen = gate(),
+    csatReply = gate(),
+    identified = gate(),
+    identifyReply = gate(),
+    renewalSeen = gate(),
+    renewalReply = gate(),
+    mainReads = gate();
+  let paused = false,
+    armed = false,
+    renewing = false;
+  try {
+    await page.route("**/api/v1/widget/**", async (route) => {
+      if (paused && route.request().method() === "GET") await mainReads.promise;
+      await route.continue();
+    });
+    await page.route("**/api/v1/widget/identify", async (route) => {
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      identified.release();
+      await identifyReply.promise;
+      await route.fulfill({ response });
+    });
+    await other.route(
+      "**/api/v1/widget/conversations/*/csat",
+      async (route) => {
+        if (!armed) return route.continue();
+        armed = false;
+        csatSeen.release();
+        await csatReply.promise;
+        const response = await route.fetch();
+        expect(response.status()).toBe(401);
+        await route.fulfill({ response });
+      },
+    );
+    await other.route("**/api/v1/widget/sessions", async (route) => {
+      if (!renewing) return route.continue();
+      renewing = false;
+      const response = await route.fetch();
+      expect(response.status()).toBe(201);
+      renewalSeen.release();
+      await renewalReply.promise;
+      await route.fulfill({ response });
+    });
+    await page.goto("http://localhost:6433");
+    const first = page.frameLocator('iframe[title="OpenSiteChat support"]'),
+      second = other.frameLocator('iframe[title="OpenSiteChat support"]');
+    await first.getByRole("button", { name: "Chat with us" }).click();
+    const body = "IDENTIFIED RENEWAL RACE HISTORY";
+    await first.getByRole("textbox", { name: "Write a message…" }).fill(body);
+    await first.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(first.getByText(body, { exact: true })).toBeVisible();
+    await other.goto("http://localhost:6433");
+    await second.getByRole("button", { name: "Chat with us" }).click();
+    await expect(second.getByText(body, { exact: true })).toBeVisible();
+    const key = await page
+      .locator("script[data-site]")
+      .getAttribute("data-site");
+    expect(key).toMatch(/^[a-f0-9]{48}$/);
+    armed = true;
+    await withTimeout(csatSeen.promise, "PEER_POLL_MISSING");
+    paused = true;
+    const assertion = await (
+      await request.get("http://localhost:6433/assertion")
+    ).json();
+    const result = page.evaluate(
+      (value) => (window as any).OpenSiteChat.identify(value),
+      assertion,
+    );
+    await withTimeout(identified.promise, "IDENTIFY_NOT_COMMITTED");
+    renewing = true;
+    csatReply.release();
+    await withTimeout(renewalSeen.promise, "PEER_RENEWAL_MISSING");
+    identifyReply.release();
+    expect((await result).history_policy).toBe("attached");
+    const committedHash = await sessionHash(page, key!);
+    expect(committedHash).toMatch(/^[a-f0-9]{64}$/);
+    mainReads.release();
+    renewalReply.release();
+    await expect(second.getByText(body, { exact: true })).toBeVisible();
+    await expect.poll(() => sessionHash(page, key!)).toBe(committedHash);
+    await other.evaluate(() => (window as any).__oscReleaseInvalidate());
+    await page.reload();
+    await first.getByRole("button", { name: "Chat with us" }).click();
+    await expect(first.getByText(body, { exact: true })).toBeVisible();
+  } finally {
+    for (const item of [csatReply, identifyReply, renewalReply, mainReads])
+      item.release();
+    await context.close();
+  }
+});
+
+test("an initiator401 cannot discard a successful identity rotation", async ({
+  browser,
+  request,
+}) => {
+  test.setTimeout(60000);
+  await request.get("http://localhost:6433/fixture");
+  const context = await browser.newContext();
+  await context.addInitScript(() => {
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = async (...args) => {
+      const response = await nativeFetch(...args);
+      if (
+        response.status === 401 &&
+        new URL(response.url).pathname.endsWith("/csat")
+      ) {
+        const json = response.json.bind(response);
+        response.json = async () => {
+          const body = await json();
+          setTimeout(() => {
+            (window as any).__initiator401Consumed = true;
+          }, 0);
+          return body;
+        };
+      }
+      return response;
+    };
+  });
+  const page = await context.newPage();
+  const csatSeen = gate(),
+    csatReply = gate(),
+    identified = gate(),
+    identifyReply = gate();
+  let armed = false;
+  try {
+    await page.route("**/api/v1/widget/conversations/*/csat", async (route) => {
+      if (!armed) return route.continue();
+      armed = false;
+      csatSeen.release();
+      await csatReply.promise;
+      const response = await route.fetch();
+      expect(response.status()).toBe(401);
+      await route.fulfill({ response });
+    });
+    await page.route("**/api/v1/widget/identify", async (route) => {
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      identified.release();
+      await identifyReply.promise;
+      await route.fulfill({ response });
+    });
+    await page.goto("http://localhost:6433");
+    const frame = page.frameLocator('iframe[title="OpenSiteChat support"]');
+    await frame.getByRole("button", { name: "Chat with us" }).click();
+    const body = "INITIATOR ROTATION HISTORY";
+    await frame.getByRole("textbox", { name: "Write a message…" }).fill(body);
+    await frame.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(frame.getByText(body, { exact: true })).toBeVisible();
+    armed = true;
+    await withTimeout(csatSeen.promise, "INITIATOR_POLL_MISSING");
+    const assertion = await (
+      await request.get("http://localhost:6433/assertion")
+    ).json();
+    const result = page
+      .evaluate(
+        (value) => (window as any).OpenSiteChat.identify(value),
+        assertion,
+      )
+      .then(
+        (value) => ({ value, error: undefined }),
+        () => ({ value: undefined, error: "ROTATION_DISCARDED" }),
+      );
+    await withTimeout(identified.promise, "IDENTIFY_NOT_COMMITTED");
+    csatReply.release();
+    await expect
+      .poll(() =>
+        widgetFrame(page).evaluate(
+          () => (window as any).__initiator401Consumed === true,
+        ),
+      )
+      .toBe(true);
+    identifyReply.release();
+    const outcome = await result;
+    expect(outcome.error).toBeUndefined();
+    expect(outcome.value.history_policy).toBe("attached");
+    await expect(frame.getByText(body, { exact: true })).toBeVisible();
+    await page.reload();
+    await frame.getByRole("button", { name: "Chat with us" }).click();
+    await expect(frame.getByText(body, { exact: true })).toBeVisible();
+  } finally {
+    csatReply.release();
+    identifyReply.release();
+    await context.close();
+  }
+});

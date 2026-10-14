@@ -89,6 +89,16 @@
         if (!response.ok) throw new Error("Unavailable");
         const data = await response.json();
         if (epoch !== generation) return;
+        // A peer may have committed an identity rotation while this anonymous
+        // renewal was in flight. Keep that newer shared session authoritative.
+        const current = read("session");
+        if (
+          /^[A-Za-z0-9_-]{43}$/.test(current?.token) &&
+          current.token !== saved?.token
+        ) {
+          adopt(current);
+          return;
+        }
         token = data.token;
         write("session", data);
       }
@@ -117,6 +127,10 @@
   }
   function adopt(session: any) {
     if (!/^[A-Za-z0-9_-]{43}$/.test(session?.token)) return;
+    // Broadcasts can arrive out of order; the committed shared record wins.
+    const current = read("session");
+    if (/^[A-Za-z0-9_-]{43}$/.test(current?.token)) session = current;
+    if (session.token === token) return;
     generation++;
     initializing = false;
     token = session.token;
@@ -242,6 +256,14 @@
       write("draft", p.draft);
     if (p.type === "osc:renew") {
       if (typeof p.token === "string" && p.token !== token) return;
+      const current = read("session");
+      if (
+        /^[A-Za-z0-9_-]{43}$/.test(current?.token) &&
+        current.token !== token
+      ) {
+        adopt(current);
+        return;
+      }
       invalidate();
     }
   });

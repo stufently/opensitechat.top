@@ -1,0 +1,30 @@
+{
+  "source_files_before_review_fixes": {
+    "scripts/package-release.mjs": "b07ee7ba1c16a37cc1d593765d20461fbd1915ed81448ad8ed14d51139b94e8b",
+    "scripts/generate-sbom.mjs": "ed75423f60afd17b81ca796ca351f6490b541859cf443dce92ede9498cd36ab9",
+    "scripts/test-s3.py": "524c1940c0c2ff2bfc58c32ab4c9362365370c557a5fce16835abdfb6f9f79db",
+    "deploy/Dockerfile.s3-test": "084921a1f5fe3e26185c99082d86c1e4e557562ee484b086cf985be93d02c5ce",
+    "scripts/check-local.sh": "f6460765aac1399d313bb66dab5d84d7d2bf82f06dd03e56063677a5c5e660aa",
+    ".github/workflows/ci.yml": "06f1733a4a96b2a33c1428e23899f11eb3aeb690a3cc75a0fb2349cda8fa5137",
+    ".github/workflows/release-artifacts.yml": "9a14bc686fbe8c7fbaadbcd4c8ea5f902bf06e251b94213dd142e86032e90d6d",
+    "tests/restore/pitr.test.ts": "5e02eea849303ba139cba4cabcbcdf00c175c384bbc943b5e15078cfb03c2874",
+    "playwright.config.ts": "12b833d7b986a7da38a9b0c815b2fdd815b20d93a34c4471100b960daacc39aa",
+    "docs/operations/release.md": "8f1c78ab204417ce8c013fe0844173b46101fbec6008ce28af499e0e2f17b2d0",
+    "docs/operations/configuration-api.md": "ece934821303c6b34ec984ffb2761d5be138e1bbd4930791b390a817886759fd",
+    "docs/operations/monitoring-incidents.md": "98b783b216c517af465c8daf8255110f4f55b0dd7251caed5a84d09e96c51e0d",
+    "packages/domain/src/ai/activation.ts": "3b743e853b12a0d73ae81346de9c94a185f5d933883e99e4ae03682c6c88390f",
+    "tests/e2e/server.ts": "f5c9e846a69121fb41f60c4fe8fb8e3d151b0e0c04de876f2110abedec737262"
+  },
+  "agy": {
+    "exit_code": 0,
+    "timed_out": false,
+    "seconds": 108.11,
+    "bytes": 16333
+  },
+  "grok": {
+    "exit_code": 124,
+    "seconds": 420.77,
+    "stderr_bytes": 0,
+    "session_id": "e401e814-d379-4b70-943f-169acb72797c"
+  }
+}

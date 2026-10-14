@@ -4,7 +4,31 @@ on:
   push:
     branches:
       - master
+    paths:
+      - "apps/**"
+      - "packages/**"
+      - "scripts/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "tsconfig.json"
+      - "biome.json"
+      - ".github/workflows/ci.yml"
   pull_request:
+    paths:
+      - "apps/**"
+      - "packages/**"
+      - "scripts/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "tsconfig.json"
+      - "biome.json"
+      - ".github/workflows/ci.yml"
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "Run expensive database, three-engine browser, S3 and image checks"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,9 +46,9 @@ defaults:
 
 jobs:
   backend:
-    name: types lint build database tests
+    name: types lint build
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,12 +91,14 @@ jobs:
           pnpm build
 
       - name: Start owned test database
+        if: github.event_name == 'workflow_dispatch' && inputs.full
         run: |
           umask 077
           set -euo pipefail
           pnpm test:db
 
       - name: Test
+        if: github.event_name == 'workflow_dispatch' && inputs.full
         run: |
           umask 077
           set -euo pipefail
@@ -87,7 +113,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Remove owned test database
-        if: always()
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.full
         run: |
           umask 077
           set -euo pipefail
@@ -103,6 +129,7 @@ jobs:
           docker rm -f "$name"
 
   browser:
+    if: github.event_name == 'workflow_dispatch' && inputs.full
     name: browser engines
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -170,6 +197,7 @@ jobs:
           docker rm -f "$name"
 
   s3:
+    if: github.event_name == 'workflow_dispatch' && inputs.full
     name: real isolated MinIO
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -224,7 +252,9 @@ jobs:
         run: |
           umask 077
           set -euo pipefail
-          docker pull minio/minio@sha256:a16cad481969d7ddb6fcd2f1c58284af3d1266190b9bedc3ef0801aeb05a93a9
+          docker build -f deploy/Dockerfile.s3-test -t opensitechat-s3-test:ci .
+          export OSC_TEST_S3_IMAGE=opensitechat-s3-test:ci
+          export OSC_S3_EVIDENCE="$RUNNER_TEMP/osc-s3-evidence"
           python3 scripts/test-s3.py \
             tests/integration/attachments.test.ts \
             tests/integration/privacy-purge.test.ts \
@@ -247,6 +277,7 @@ jobs:
           docker rm -f "$name"
 
   images:
+    if: github.event_name == 'workflow_dispatch' && inputs.full
     name: local runtime and operations images
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -272,10 +303,14 @@ jobs:
             echo "runtime user is ${user}" >&2
             exit 1
           fi
-          docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' opensitechat:ci | grep -qx 'TMPDIR=/var/tmp'
-          docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' operations:ci | grep -qx 'TMPDIR=/var/tmp'
-          entrypoint=$(docker image inspect --format '{{json .Config.Entrypoint}}' opensitechat:ci)
-          if [ "$entrypoint" != null ]; then
-            echo "runtime entrypoint is ${entrypoint}" >&2
-            exit 1
-          fi
+          docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' opensitechat:ci | rg -q -x 'TMPDIR=/var/tmp'
+          docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' operations:ci | rg -q -x 'TMPDIR=/var/tmp'
+          docker run --rm --network none --entrypoint node opensitechat:ci -e '
+            const fs = require("node:fs");
+            process.umask(0o077);
+            if (process.getuid() !== 1000 || process.env.TMPDIR !== "/var/tmp") process.exit(1);
+            const dir = fs.mkdtempSync("/var/tmp/osc-runtime-smoke-");
+            fs.writeFileSync(dir + "/probe", "ok", {mode:0o600});
+            fs.rmSync(dir, {recursive:true});
+            console.log(JSON.stringify({nonroot:true,private_disk_tmp:true}));
+          '

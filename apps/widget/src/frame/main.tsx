@@ -235,7 +235,12 @@ function Widget() {
     >(undefined),
     deliveryBusy = useRef<string | undefined>(undefined),
     resetGate = useRef<
-      { generation: number; token: string | undefined } | undefined
+      | {
+          generation: number;
+          token: string | undefined;
+          finished?: Promise<void>;
+        }
+      | undefined
     >(undefined),
     ws = useRef<WebSocket | undefined>(undefined),
     bottom = useRef<HTMLDivElement>(null);
@@ -300,6 +305,21 @@ function Widget() {
         },
       });
       const data = response.status === 204 ? null : await response.json();
+      const rotation = resetGate.current;
+      if (
+        response.status === 401 &&
+        typeof requestToken === "string" &&
+        path !== "/identify" &&
+        path !== "/reset" &&
+        rotation?.finished &&
+        rotation.token === requestToken &&
+        rotation.generation === historyGen.current
+      ) {
+        // The server revokes the old credential before the replacement HTTP
+        // response arrives. Let the bounded rotation settle before treating an
+        // ordinary in-flight request's 401 as a failure of the current session.
+        await rotation.finished;
+      }
       if (activeToken.current !== requestToken)
         throw new Error("SESSION_CHANGED");
       if (!response.ok) {
@@ -547,10 +567,23 @@ function Widget() {
         if (route) {
           const replacesSession =
             p.method === "identify" || p.method === "reset";
+          let finishRotation = () => {};
+          const finished = replacesSession
+            ? new Promise<void>((resolve) => {
+                finishRotation = resolve;
+              })
+            : undefined;
+          const controller = replacesSession
+            ? new AbortController()
+            : undefined;
+          const rotationTimer = controller
+            ? setTimeout(() => controller.abort(), 15000)
+            : undefined;
           const resetOwner = replacesSession
             ? {
                 generation: historyGen.current,
                 token: activeToken.current,
+                finished,
               }
             : undefined;
           if (resetOwner) {
@@ -560,6 +593,7 @@ function Widget() {
           void request(route.path, {
             method: route.method,
             body: JSON.stringify(p.data),
+            signal: controller?.signal,
           })
             .then((result) => {
               if (replacesSession) {
@@ -584,6 +618,8 @@ function Widget() {
               }),
             )
             .finally(() => {
+              if (rotationTimer) clearTimeout(rotationTimer);
+              finishRotation();
               if (
                 resetOwner &&
                 resetGate.current === resetOwner &&

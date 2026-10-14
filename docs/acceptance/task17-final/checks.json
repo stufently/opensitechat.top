@@ -1,0 +1,129 @@
+{
+  "status": "local_functional_checks_passed_load_pending",
+  "backend": {
+    "argv": [
+      "bash",
+      "scripts/private-runtime.sh",
+      "node_modules/.bin/vitest",
+      "run"
+    ],
+    "exit_code": 0,
+    "seconds": 1181.44,
+    "summary": [
+      "Test Files  180 passed (180)",
+      "Tests  1106 passed (1106)",
+      "Duration  1180.98s (tests 86%, import 13%)"
+    ]
+  },
+  "browser": {
+    "exit_code": 0,
+    "seconds": 783.71,
+    "counts": [
+      "189 passed"
+    ]
+  },
+  "s3": {
+    "exit_code": 0,
+    "seconds": 102.07,
+    "backend": "real isolated MinIO",
+    "image": "opensitechat-s3-test:task17-final",
+    "tests": 44,
+    "files": 3
+  },
+  "physical_pitr": {
+    "schema": 1,
+    "pass": true,
+    "measured_local_only": true,
+    "target_marker_included": true,
+    "later_marker_excluded": true,
+    "deletion_replayed": true,
+    "transfer_fence_replayed": true,
+    "pending_privacy_jobs": 0,
+    "timings": {
+      "basebackup_seconds": 0.323,
+      "forced_archive_seconds": 0.092,
+      "physical_recovery_seconds": 0.583,
+      "recovery_and_current_journal_replay_seconds": 1.041,
+      "complete_drill_seconds": 4.441
+    }
+  },
+  "packaging": {
+    "pass": true,
+    "identical_repeats": true,
+    "existing_sbom_and_archive_refused_unchanged": true,
+    "private_paths_excluded": true,
+    "archive_bytes": 4882360,
+    "archive_entries": 1191,
+    "npm_packages": 336
+  },
+  "images": {
+    "pass": true,
+    "images": {
+      "opensitechat:task17-final": {
+        "id": "sha256:3aaaf478a376499a7db6df1ca7ef4f820cbfd23fda2e0dabed40333e57adbf7f",
+        "user": "node",
+        "tmpdir_var_tmp": true
+      },
+      "opensitechat-operations:task17-final": {
+        "id": "sha256:b027fc06903f31198738b85f7813223f4f6a9be01aea597351147a57f1b857e4",
+        "user": "root",
+        "tmpdir_var_tmp": true
+      },
+      "opensitechat-s3-test:task17-final": {
+        "id": "sha256:80d681367245d642ff23a1f949483f49121ee15937fc81a307c0e77c25bd09ef",
+        "user": "1000:1000",
+        "tmpdir_var_tmp": true
+      }
+    },
+    "actual_runtime_nonroot_private_disk_tmp": true,
+    "operations_pg17_compose_tools": true
+  },
+  "native_codex_engineering": {
+    "exit_code": 0,
+    "seconds": 7.84,
+    "provider": "actual Codex CLI0.162.1",
+    "profile_scope": "existing personal profile, engineering only",
+    "dataset": "one supplied synthetic FAQ with explicit source groundtruth",
+    "application_gate": false,
+    "customer_quality_claim": false,
+    "structured_schema_valid": true,
+    "citation_and_handoff_valid": true,
+    "groundtruth_hours_present": true
+  },
+  "native_grok_engineering": {
+    "exit_code": 0,
+    "seconds": 6.38,
+    "provider": "actual Grok CLI",
+    "profile_scope": "existing personal profile, engineering only",
+    "dataset": "one supplied synthetic FAQ with source groundtruth",
+    "application_gate": false,
+    "customer_quality_claim": false,
+    "structured_schema_valid": true,
+    "citation_and_handoff_valid": true,
+    "groundtruth_hours_present": true,
+    "stop_reason": "end_turn"
+  },
+  "grok_broad_review": {
+    "exit_code": 124,
+    "seconds": 240.82,
+    "stderr_bytes": 0,
+    "session_id": "64f06476-8210-4e92-829c-cb10b84fabd4"
+  },
+  "grok_scoped_review": {
+    "exit_code": 124,
+    "seconds": 120.67,
+    "source_packet_bytes": 10935,
+    "scope": "supplied loader and frame rotation excerpts only, not broad project approval",
+    "prompt_sha256": "8954a71742a568092ac353e3c3f5dd9107d5f857681d766a556da5622a60c825"
+  },
+  "agy_rotation_review": {
+    "exit_code": 0,
+    "timed_out": false,
+    "seconds": 39.58,
+    "bytes": 4690
+  },
+  "final_source_inputs": 524,
+  "full_load": "pending",
+  "application_personal_profiles_deployed": false,
+  "paid_billing_deferred": true
+}

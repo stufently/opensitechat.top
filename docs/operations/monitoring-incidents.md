@@ -1,0 +1,17 @@
+# Runtime monitoring and incidents
+
+Monitor `/health/live` for process reachability and `/health/ready` for compatible schema, installed Owner, idle operations gate and usable runtime dependencies. During upgrade/restore use the trusted operator preflight `/health/runtime`; it does not authorize opening traffic. Do not expose operator files or Docker socket through monitoring. Inference availability is independent: an AI outage must leave ordinary human chat usable.
+
+Collect response status counts and latency without bodies, query strings, authorization headers or cookies. Track readiness failures, database pool saturation, worker progress/oldest pending age, WebSocket disconnect/recovery, disk and spool capacity, backup age, WAL archival failures/age when enabled, independent journal replication lag, pending deletion jobs and unknown AI calls. The application has no general Prometheus exporter; use the operator's HTTP probes, PostgreSQL/system exporter and metadata-only logs. Product SLA/CSAT reports are documented separately in service-metrics.md.
+
+Start an incident by preserving UTC time, release image/commit, safe error codes and the durable operations stage. Never copy raw tenant text, private archives, profiles or database client objects into tickets. Do not restart other installations or run global Docker/database/temp cleanup.
+
+For readiness/database failure, check owned services and credentials privately, then schema/checksum and RLS verification; never mark an upgrade idle to bypass failed preflight. A failed operational command keeps writers gated. Use `resume.sh` only after its actual validation and replay requirements pass. If private files or independent journal coverage are missing, keep traffic closed and restore the verified material; an old receipt cannot establish current coverage.
+
+For unknown AI outcomes, preserve holds and show the operator the real uncertainty. A timeout does not prove that inference never started. Reconcile through the accounting service or the current Owner's explicit, acknowledged risk-release workflow; never bulk-release holds by SQL. Disable further suggestions/autopilot for the affected site if needed and route conversations to humans. Restore AI only with its dedicated application profile and current knowledge/approval checks.
+
+For abuse bursts, inspect numerical denial/status counts and trusted socket-side proxy configuration. Do not trust arbitrary forwarded IP headers or log raw addresses. An origin proof revocation closes new and existing visitor access. Never clear admission counters in production to hide a test failure; resets exist only at scenario boundaries in the disposable browser fixture.
+
+For quota/storage pressure, use the workspace usage view and retention/deletion workflow. Unknown writers retain reservations until real cleanup is confirmed. Incomplete multipart uploads need an object-store lifecycle policy. A portability transfer keeps its source write fence through verification and finalization; it does not automatically erase the source.
+
+After recovery, verify human message send/replay, staff history, WebSocket reconnect and one configured notification path. Record observed loss/recovery time and the exact commands. Off-host disaster recovery, real notification delivery and production RPO/RTO require their own drills. The local PITR test includes physical WAL recovery plus current deletion and transfer journal replay; it does not measure an external bucket snapshot or cross-region loss.

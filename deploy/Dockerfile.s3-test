@@ -1,0 +1,14 @@
+# Test-only source build; no dependency on discontinued community image registries.
+FROM golang:1.27.2@sha256:5bc7f572bbaa98885a3a1fd9c0aa76b59e3e14e8628bfc316bbfd0c701e4818c AS build
+ENV TMPDIR=/var/tmp CGO_ENABLED=0 GOMAXPROCS=4 GOFLAGS=-p=4
+WORKDIR /src
+RUN umask 077 && git init && git remote add origin https://github.com/minio/minio.git && git fetch --depth 1 origin 07c3a429bfed433e49018cb0f78a52145d4bedeb && git checkout --detach FETCH_HEAD && test "$(git rev-parse HEAD)" = 07c3a429bfed433e49018cb0f78a52145d4bedeb
+RUN umask 077 && go build -trimpath -ldflags='-s -w' -o /out/minio .
+FROM scratch
+ENV TMPDIR=/var/tmp HOME=/data
+COPY --from=build /out/minio /minio
+COPY --from=build /src/LICENSE /licenses/MinIO-LICENSE
+COPY --from=build /src/NOTICE /licenses/MinIO-NOTICE
+USER 1000:1000
+ENTRYPOINT ["/minio"]
+CMD ["server", "/data"]
