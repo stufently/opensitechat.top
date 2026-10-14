@@ -80,6 +80,15 @@ async function startChild(role, port) {
     },
   );
   children.set(name, child);
+  child.once("exit", (code, signal) => {
+    raw("faults", {
+      time: Date.now(),
+      kind: "process_exit",
+      process: name,
+      exit_code: code,
+      signal,
+    });
+  });
   child.stderr.on("data", (data) => {
     appendFileSync(`${privateDir}/${name}-stderr.log`, data, { mode: 0o600 });
     raw("faults", { time: Date.now(), kind: "process_stderr", process: name });
@@ -89,7 +98,13 @@ async function startChild(role, port) {
       () => reject(new Error("Process startup timeout")),
       60000,
     );
-    child.once("message", () => {
+    child.once("message", (message) => {
+      raw("faults", {
+        time: Date.now(),
+        kind: "process_startup_message",
+        process: name,
+        ready: message?.ready === true,
+      });
       clearTimeout(timeout);
       resolve();
     });
@@ -122,6 +137,23 @@ async function fetchJSON(
     throw error;
   }
   return result;
+}
+function transportCause(error) {
+  const code = error?.cause?.code;
+  if (
+    [
+      "ECONNREFUSED",
+      "ECONNRESET",
+      "UND_ERR_SOCKET",
+      "UND_ERR_CONNECT_TIMEOUT",
+      "UND_ERR_HEADERS_TIMEOUT",
+      "UND_ERR_BODY_TIMEOUT",
+    ].includes(code)
+  )
+    return code;
+  if (error?.name === "TimeoutError") return "REQUEST_TIMEOUT";
+  if (error?.name === "SyntaxError") return "NON_JSON_RESPONSE";
+  return "other";
 }
 const visitorHeaders = (v) => ({
   origin: fixture.origin,
@@ -217,6 +249,7 @@ async function catchUpOnce(state) {
       staff: state.staff,
       status: error.status ?? 0,
       code: error.code ?? "TRANSPORT",
+      transport_cause: transportCause(error),
     });
   }
 }
@@ -237,6 +270,13 @@ async function openSocket(state) {
       ).ticket;
     } catch (error) {
       if (!stopping) {
+        raw("faults", {
+          time: Date.now(),
+          kind: "ticket_retry",
+          status: error.status ?? 0,
+          code: error.code ?? "TRANSPORT",
+          transport_cause: transportCause(error),
+        });
         state.fallback.start();
         setTimeout(() => openSocket(state).catch(() => {}), 2500);
       }
@@ -374,6 +414,7 @@ async function sendMessage(index, target) {
         attempt: attempt + 1,
         status: error.status ?? 0,
         code: error.code ?? "TRANSPORT",
+        transport_cause: transportCause(error),
       });
       await delay(100);
     }

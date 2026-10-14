@@ -227,5 +227,51 @@
       "session_id": "a10cda20-c80a-430f-a00f-76ca470e075d"
     },
     "load_acceptance": "pending"
+  },
+  "idle_cursor_optimization": {
+    "red": {
+      "argv": [
+        "bash",
+        "scripts/private-runtime.sh",
+        "node_modules/.bin/vitest",
+        "run",
+        "tests/integration/realtime-idle-poll.test.ts"
+      ],
+      "exit_code": 1,
+      "seconds": 15.17,
+      "summary": [
+        "Test Files  1 failed (1)",
+        "Tests  1 failed (1)",
+        "Duration  14.73s (tests 84%, transform 9%, import 7%)"
+      ]
+    },
+    "final_focused": {
+      "argv": [
+        "bash",
+        "scripts/private-runtime.sh",
+        "node_modules/.bin/vitest",
+        "run",
+        "tests/integration/realtime-idle-poll.test.ts",
+        "tests/integration/realtime.test.ts",
+        "tests/integration/realtime-credentials.test.ts",
+        "tests/integration/realtime-snapshots.test.ts",
+        "tests/integration/privacy-realtime.test.ts",
+        "tests/integration/realtime-admission-races.test.ts"
+      ],
+      "exit_code": 0,
+      "seconds": 48.81,
+      "summary": [
+        "Test Files  6 passed (6)",
+        "Tests  17 passed (17)",
+        "Duration  48.34s (tests 78%, import 18%, transform 4%)"
+      ]
+    },
+    "agy": {
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 18.87,
+      "bytes": 2320
+    },
+    "load_acceptance": "pending"
   }
 }

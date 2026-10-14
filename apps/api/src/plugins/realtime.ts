@@ -540,25 +540,30 @@ export async function registerRealtime(
     if (!(await socketAllowed(conn))) return;
     const generation = conn.generation;
     try {
-      await conn.refresh();
-      const actor = conn.actor!;
+      const scope = conn.actor;
       const row =
         knownHead ??
         (
           await heads.query(
             "SELECT * FROM realtime_heads WHERE workspace_id=$1 AND conversation_id=$2",
-            [actor.workspaceId, id],
+            [scope.workspaceId, id],
           )
         ).rows[0];
       const cursor =
-        actor.kind === "visitor" ? row?.public_seq : row?.member_seq;
+        scope.kind === "visitor" ? row?.public_seq : row?.member_seq;
       if (
         !row ||
-        row.workspace_id !== actor.workspaceId ||
+        row.workspace_id !== scope.workspaceId ||
         row.conversation_id !== id ||
         (subscription.lastCursor &&
           BigInt(cursor) <= BigInt(subscription.lastCursor))
       )
+        return;
+      // An unchanged metadata head sends nothing. Periodic refresh still checks
+      // idle credentials; every hint that can emit data reauthorizes below.
+      await conn.refresh();
+      const actor = conn.actor!;
+      if (actor.kind !== scope.kind || actor.workspaceId !== scope.workspaceId)
         return;
       await chat.getConversation(actor, id);
       if (
