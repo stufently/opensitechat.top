@@ -5,6 +5,7 @@ import {
   writeFileSync,
   appendFileSync,
   existsSync,
+  readdirSync,
 } from "node:fs";
 import { Pool } from "pg";
 import { WebSocket } from "ws";
@@ -256,12 +257,22 @@ async function openSocket(state) {
   );
   state.ws = ws;
   ws.on("error", () => {});
-  ws.on("close", (code) => {
+  ws.on("close", (code, reason) => {
     raw("faults", {
       time: Date.now(),
       kind: "socket_closed",
       staff: state.staff,
       close_code: code,
+      close_reason: [
+        "Access revoked",
+        "Authentication required",
+        "Invalid command or credentials",
+        "Maintenance",
+        "Invalid origin",
+        "Slow connection",
+      ].includes(reason.toString())
+        ? reason.toString()
+        : "other",
     });
     state.ready = false;
     if (!stopping) {
@@ -422,6 +433,24 @@ async function sample() {
       connections,
       db,
       queue,
+      process_cpu: readdirSync("/proc")
+        .filter((pid) => /^\d+$/.test(pid))
+        .flatMap((pid) => {
+          try {
+            const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+            const end = stat.lastIndexOf(")");
+            const fields = stat.slice(end + 2).split(" ");
+            return [
+              {
+                pid: Number(pid),
+                name: stat.slice(stat.indexOf("(") + 1, end),
+                cpu_ticks: Number(fields[11]) + Number(fields[12]),
+              },
+            ];
+          } catch {
+            return [];
+          }
+        }),
       sockets: socketsLive,
       planned_socket_fault: plannedSocketFault,
       scheduled,
@@ -477,7 +506,7 @@ async function disconnectListeners() {
   record({ stage: "fault_start", fault: "listen" });
   const ids = (
     await root.query(
-      "SELECT pid FROM pg_stat_activity WHERE usename='osc_realtime'AND query='LISTEN osc_realtime'",
+      "SELECT pid FROM pg_stat_activity WHERE usename='osc_realtime' AND query='LISTEN osc_realtime; LISTEN osc_ephemeral'",
     )
   ).rows.map((x) => x.pid);
   if (ids.length !== 2)
@@ -488,7 +517,7 @@ async function disconnectListeners() {
     await delay(1000);
     const current = (
       await root.query(
-        "SELECT pid FROM pg_stat_activity WHERE usename='osc_realtime'AND query='LISTEN osc_realtime'",
+        "SELECT pid FROM pg_stat_activity WHERE usename='osc_realtime' AND query='LISTEN osc_realtime; LISTEN osc_ephemeral'",
       )
     ).rows.map((x) => x.pid);
     if (current.length === 2 && current.every((id) => !ids.includes(id))) {
@@ -709,8 +738,17 @@ try {
   faultTimers.push(
     setTimeout(
       () =>
-        track(restart("api", 4000)).catch(() => {
+        track(restart("api", 4000)).catch((error) => {
           errors++;
+          raw("faults", {
+            time: Date.now(),
+            kind: "fault_error",
+            fault: "api",
+            diagnostic:
+              error.message === "Socket recovery exceeded 30 seconds"
+                ? "socket_recovery_timeout"
+                : "process_restart_failed",
+          });
         }),
       (duration * 1000) / 3,
     ),
@@ -723,8 +761,17 @@ try {
     ),
     setTimeout(
       () =>
-        track(disconnectListeners()).catch(() => {
+        track(disconnectListeners()).catch((error) => {
           errors++;
+          raw("faults", {
+            time: Date.now(),
+            kind: "fault_error",
+            fault: "listen",
+            diagnostic:
+              error.message === "Expected two isolated LISTEN connections"
+                ? "listener_count_mismatch"
+                : "listener_reconnect_failed",
+          });
         }),
       (duration * 1000 * 2) / 3,
     ),

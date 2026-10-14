@@ -1,0 +1,30 @@
+{
+  "scope": "isolated PostgreSQL execution measurements; not the load gate",
+  "cached_access_decisions": false,
+  "samples_ms": {
+    "visitor_site_admitted_legacy_test": [
+      0.764,
+      0.645,
+      0.628,
+      0.804,
+      0.673,
+      0.641,
+      0.625,
+      0.844,
+      0.81,
+      0.702
+    ],
+    "visitor_site_admitted": [
+      0.047,
+      0.044,
+      0.045,
+      0.051,
+      0.044,
+      0.045,
+      0.044,
+      0.044,
+      0.053,
+      0.045
+    ]
+  }
+}

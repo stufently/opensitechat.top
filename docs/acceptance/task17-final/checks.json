@@ -176,5 +176,56 @@
         37.32960899999989
       ]
     }
+  },
+  "visitor_admission_cache": {
+    "focused": {
+      "argv": [
+        "bash",
+        "scripts/private-runtime.sh",
+        "node_modules/.bin/vitest",
+        "run",
+        "tests/integration/visitor-admission-cache.test.ts",
+        "tests/integration/domain-proof.test.ts",
+        "tests/integration/abuse-admission.test.ts",
+        "tests/integration/realtime-admission-races.test.ts"
+      ],
+      "exit_code": 0,
+      "seconds": 19.41,
+      "summary": [
+        "Test Files  4 passed (4)",
+        "Tests  15 passed (15)",
+        "Duration  18.97s (tests 73%, import 24%, transform 3%)"
+      ]
+    },
+    "forced_generic": {
+      "argv": [
+        "bash",
+        "scripts/private-runtime.sh",
+        "node_modules/.bin/vitest",
+        "run",
+        "tests/integration/visitor-admission-cache.test.ts"
+      ],
+      "exit_code": 0,
+      "seconds": 3.66,
+      "summary": [
+        "Test Files  1 passed (1)",
+        "Tests  1 passed (1)",
+        "Duration  3.21s (tests 60%, import 34%, transform 6%)"
+      ]
+    },
+    "timings": "admission-plan-timings.json",
+    "agy": {
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 38.83,
+      "bytes": 5492
+    },
+    "grok_scoped": {
+      "exit_code": 124,
+      "seconds": 71.12,
+      "stderr_bytes": 0,
+      "session_id": "a10cda20-c80a-430f-a00f-76ca470e075d"
+    },
+    "load_acceptance": "pending"
   }
 }

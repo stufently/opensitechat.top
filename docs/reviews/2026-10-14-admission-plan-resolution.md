@@ -1,0 +1,13 @@
+# Visitor admission plan review resolution
+
+AGY/Claude completed the supplied SQL/test review in38.83seconds with exit0. Its original findings are retained in [the review](2026-10-14-admission-plan-agy.md). Review assertions were checked against executed PostgreSQL17 tests and primary documentation before making changes.
+
+The claim that STABLE expressions are folded into permanent constants in generic plans is rejected. PostgreSQL distinguishes STABLE per-statement evaluation from IMMUTABLE constant folding; [function volatility documentation](https://www.postgresql.org/docs/17/xfunc-volatility.html) explicitly identifies incorrectly marked IMMUTABLE functions as the saved-plan hazard. [PL/pgSQL plan caching](https://www.postgresql.org/docs/17/plpgsql-implementation.html) describes reuse of prepared statements. The replacement retains STABLE and the exact released predicate; it caches no boolean access result. `tenant_id()` is STABLE, not IMMUTABLE.
+
+The actual regression compares released/current results across60alternating tenant/site/mode calls and30origin calls, then immediately changes verified origin, site state and workspace lifecycle. All results match the expected live decision. A second run explicitly uses `SET LOCAL plan_cache_mode='force_generic_plan'` for every comparison and passes. Changing to VOLATILE would alter snapshot semantics without evidence of a defect; EXECUTE would reintroduce the measured planning cost.
+
+The fresh-schema ACL claim is rejected: the ordered migration runner executes0050before0052.0050creates the function, sets osc_privacy ownership, revokes PUBLIC/auth/job/realtime and grants tenant.0052uses CREATE OR REPLACE, preserving those properties. The disposable-database regression starts from an empty database, verifies an auth role receives42501 and that a migration-role call returns false. The review's suggested osc_privacy RLS bypass is also false: this owner is NOBYPASSRLS and the underlying tables retain FORCE RLS.
+
+Focused admission/domain/abuse/realtime races passed15tests. The additional forced-generic regression passed. The existing180second integrated run remains a failed baseline: all3600messages persisted/delivered/consumed, but latency and API recovery exceeded limits. Both LISTEN backends now recover after correcting the isolated harness selector. No full load acceptance is claimed until a fresh run passes.
+
+A2062byte focused Grok CLI review, one turn with tools disabled, returned no answer before the70second deadline (exit124,71.12seconds). This is not approval. No further repeat of the same failed review is scheduled; execution evidence remains authoritative.
