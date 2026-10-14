@@ -9,7 +9,17 @@ import {
   createPrivacyRuntime,
   type PrivacyRuntime,
 } from "../../api/src/privacy-runtime.js";
+import {
+  createTransferRuntime,
+  closeDrainedPools,
+  type TransferRuntime,
+} from "../../api/src/transfer-runtime.js";
+import {
+  createPortabilityRuntime,
+  type PortabilityRuntime,
+} from "../../api/src/portability-runtime.js";
 import { startPrivacyWorker } from "./handlers/privacy.js";
+import { startPortabilityWorker } from "./handlers/portability.js";
 import { OutboxDispatcher } from "../../../packages/adapters/src/queue/outbox.js";
 import { NotificationService } from "../../../packages/domain/src/notifications/service.js";
 import { createStorage } from "../../api/src/storage.js";
@@ -30,11 +40,16 @@ import {
 const config = loadConfig();
 const controller = new AbortController();
 let stopping = false;
-let pool: Pool | undefined, tenant: Pool | undefined;
+let pool: Pool | undefined,
+  tenant: Pool | undefined,
+  authPool: Pool | undefined;
 let dispatcher: OutboxDispatcher | undefined;
 let attachments: ReturnType<typeof startAttachmentWorker> | undefined;
 let notifications: ReturnType<typeof startNotificationWorker> | undefined;
 let runtime: PrivacyRuntime | undefined;
+let transfer: TransferRuntime | undefined;
+let portabilityRuntime: PortabilityRuntime | undefined;
+let portabilityWorker: ReturnType<typeof startPortabilityWorker> | undefined;
 let privacy: ReturnType<typeof startPrivacyWorker> | undefined;
 let knowledge: ReturnType<typeof startKnowledgeImportWorker> | undefined;
 let assignment: ReturnType<typeof startServiceCycleWorker> | undefined;
@@ -57,12 +72,24 @@ async function cleanup() {
         failures.push(error);
       }
     };
+    try {
+      await portabilityWorker?.stop();
+    } catch (error) {
+      failures.push(error);
+    }
+    try {
+      await portabilityRuntime?.stop();
+    } catch (error) {
+      failures.push(error);
+    }
     const privacyStop = privacy?.stop();
     const runtimeStop = runtime?.stop();
+    const transferStop = transfer?.stop();
     const attachmentStop = attachments?.stop();
     const early = Promise.allSettled([
       privacyStop,
       runtimeStop,
+      transferStop,
       attachmentStop,
     ]);
     for (const result of await early) {
@@ -79,15 +106,12 @@ async function cleanup() {
     for (const result of workers) {
       if (result.status === "rejected") failures.push(result.reason);
     }
-    const pools = await Promise.allSettled([
-      pool?.end(),
-      tenant?.end(),
-      serviceTenant?.end(),
-      webhookTenant?.end(),
-    ]);
-    for (const result of pools) {
-      if (result.status === "rejected") failures.push(result.reason);
-    }
+    await closeDrainedPools(
+      [pool, tenant, authPool, serviceTenant, webhookTenant].filter(
+        (item): item is Pool => item !== undefined,
+      ),
+      failures,
+    );
     if (failures.length > 0) throw failures[0];
   })();
   return cleanupPromise;
@@ -160,6 +184,28 @@ async function start() {
     storage,
     async () => false,
   );
+  if (stopping) return;
+  transfer = await createTransferRuntime(config, tenant, pool);
+  if (stopping) return;
+  authPool = new Pool({
+    connectionString: config.authUrl,
+    max: 2,
+    connectionTimeoutMillis: 5000,
+  });
+  portabilityRuntime = createPortabilityRuntime(
+    config,
+    tenant,
+    pool,
+    authPool,
+    storage,
+    runtime,
+    transfer,
+  );
+  if (portabilityRuntime)
+    portabilityWorker = startPortabilityWorker(
+      portabilityRuntime.service,
+      serviceBlocked,
+    );
   if (stopping) return;
   service = new NotificationService(tenant, port, config);
   dispatcher = new OutboxDispatcher(tenant, pool, config.jobUrl);

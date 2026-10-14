@@ -413,7 +413,8 @@ export class ProjectTransferGateService {
     if (
       (intent.action !== "prepare" &&
         intent.action !== "bind" &&
-        intent.action !== "finalize") ||
+        intent.action !== "finalize" &&
+        intent.action !== "cancel") ||
       intent.origin_id !== this.options.originId ||
       (intent.action === "prepare" && intent.id !== intent.gate_id) ||
       intent.version !== 1 ||
@@ -431,7 +432,9 @@ export class ProjectTransferGateService {
         ? "SELECT public.transfer_apply_evidence($1::jsonb, $2::jsonb) AS ok"
         : intent.action === "bind"
           ? "SELECT public.transfer_apply_export_binding($1::jsonb, $2::jsonb) AS ok"
-          : "SELECT public.transfer_apply_finalization($1::jsonb, $2::jsonb) AS ok";
+          : intent.action === "cancel"
+            ? "SELECT public.transfer_apply_cancellation($1::jsonb, $2::jsonb) AS ok"
+            : "SELECT public.transfer_apply_finalization($1::jsonb, $2::jsonb) AS ok";
     return withTenant(this.jobs, intent.workspace_id, async (tx) => {
       const applied = await tx.query(sql, [intent, record.receipt]);
       return applied.rows[0]?.ok === true;

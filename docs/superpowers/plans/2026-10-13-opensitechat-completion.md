@@ -22,7 +22,7 @@ For each unit: write meaningful behavior tests, observe failure, implement, insp
 - [x] Admit only the exact validated archive into an empty authorized destination; preserve destination Owner, trusted source pins, idempotency and immutable requested-hash binding.
 - [x] Persist22-family idmaps/staging; canonical projections and all FK/count/hash checks; bounded actual blob writers and rollback/cleanup receipts.
 - [x] Activate atomically with quota and invitation intent publication, with fresh membership and rechecked source authority.
-- [ ] Verify interrupted import invisibility/resumption, cancellation, stale fences, corrupt data, actual deletion-journal replay and old-message non-resurrection.
+- [x] Verify interrupted import invisibility/resumption, cancellation, stale fences, corrupt data, actual deletion-journal replay and old-message non-resurrection.
 - [x] Verify real22-family self-host roundtrip with a genuinely stopped test-owned source and independent mirrored journal. This is the core workspace/process harness; production cross-installation authority remains14B. SaaS admission remains unavailable until14D/15; never use a Noop quota to represent production acceptance.
 
 ## 14B — Production transfer authority
@@ -36,25 +36,25 @@ For each unit: write meaningful behavior tests, observe failure, implement, insp
 
 ## 14C — Wire portability for operators
 
-Use additive0047 for lifecycle/runtime capabilities when required. If added, renumber the unpublished Free quota/onboarding migrations to0048/0049; released001–046 stay immutable.
+Delivered additive0047 for lifecycle/runtime capabilities. Free quota/onboarding drafts use0048/0049; released001–047 now stay immutable. Runtime settlement keeps original selected cap and actual physical hold distinct; Task15 must preserve exact replay/unknown-writer accounting.
 
-- [ ] Connect actual service composition and worker lifecycle with the correct pools/quota/source-authority ports; stop retains unresolved writers and owned promises.
-- [ ] Add authenticated streaming upload/export/download/dry-run/import/status/cancel endpoints with schemas, permission/idempotency/size/deletion/reauth rules.
-- [ ] Add EN/RU archive and transfer dashboard flows with progress, validation results and meaningful actions.
-- [ ] Provide completed-import source replay recovery before source finalization: a new source-workspace deletion intent requires actual mapped target replay and a refreshed receipt; stale activation receipts fail closed. Unrelated workspace journal growth does not invalidate finalization.
-- [ ] Verify actual HTTP and browser upload→dry-run→import→data visibility, streaming aborts, authorization and private-archive cleanup.
+- [x] Connect actual service composition and worker lifecycle with the correct pools/quota/source-authority ports; stop retains unresolved writers and owned promises.
+- [x] Add authenticated streaming upload/export/download/dry-run/import/status/cancel endpoints with schemas, permission/idempotency/size/deletion/reauth rules.
+- [x] Add EN/RU archive and transfer dashboard flows with progress, validation results and meaningful actions.
+- [x] Provide completed-import source replay recovery before source finalization: a new source-workspace deletion intent requires actual mapped target replay and a refreshed receipt; stale activation receipts fail closed. Unrelated workspace journal growth does not invalidate finalization.
+- [x] Verify actual HTTP and browser upload→dry-run→import→data visibility, streaming aborts, authorization and private-archive cleanup.
 
 ## 15 — Free cloud policy
 
-- [ ] Integrate and renumber the existing private draft to0047 only after reviewing/fixing immutable requested-hash replay and actual import seams.
+- [ ] Integrate and renumber the existing private draft to0048 only after reviewing/fixing immutable requested-hash replay and actual import seams.
 - [ ] Enforce trusted server-mode policy atomically:1site,2staff including Owner/pending invites,500UTC-month conversations,500MiB live/reserved files,50retained sources,8000retained chunks,90-day retention with existing notice flow. Self-hosted has no licensing quotas.
-- [ ] Integrate conversation create/reopen/idempotency, site/member/invite, attachment and KB allocation/cleanup, import reservations and activation. Client flags cannot establish authority or change mode.
+- [ ] Integrate conversation create/reopen/idempotency, site/member/invite, real staff invite/accept/reissue API/UI including expired-seat admission, attachment and KB allocation/cleanup, import reservations and activation. Client flags cannot establish authority or change mode.
 - [ ] Add usage API/UI and80%/100% warnings, quota fallback and14-day administrative reduction notice.
 - [ ] Verify boundary/concurrent501st, UTC rollover and grace, lock order, reservation replay/unknown writers/actual cleanup and real SaaS→selfhost→SaaS22-family roundtrip.
 
 ## 16 — Free cloud onboarding and abuse
 
-- [ ] Review/fix private draft and renumber to0048: tenant-bound maintenance, workspace-first lock order, verified global email before provisioning, pending/active gate separate from privacy lifecycle.
+- [ ] Review/fix private draft and renumber to0049: tenant-bound maintenance, workspace-first lock order, verified global email before provisioning, pending/active gate separate from privacy lifecycle.
 - [ ] Implement DNS/file proof adapters through safe network primitives; exact origin, one-use30-minute challenge, fresh Admin and atomic activation/revoke.
 - [ ] Apply gate checks to all visitor bootstrap/config/HTTP/realtime/message paths; revocation closes access immediately.
 - [ ] Use validated trusted-proxy resolution and shared two-API HMAC-IP rate counters with24-hour metadata TTL; sessions30/10min/IP/site, conversations10/hour/IP/site and3/hour/visitor, site60/min, messages20/min/session burst5.

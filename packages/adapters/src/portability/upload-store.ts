@@ -207,6 +207,10 @@ export class PortabilityUploadStore implements UploadJobStore {
           ],
         );
         requireCompleteJson(completed.rows, current.objectId, sha256, bytes);
+        await tx.query(
+          "SELECT public.portability_settle_temporary_hold($1::uuid,$2::integer)",
+          [current.jobId, current.fence],
+        );
       });
     } catch (error) {
       throw mapStoreError(error, new UploadClosedError("PUBLISH_REFUSED"));

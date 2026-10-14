@@ -132,7 +132,7 @@ export class PortabilityExportStore {
     private readonly tenantPool: Pool,
     private readonly jobPool: Pool,
     private readonly quota: PortabilityQuotaPort,
-    private readonly options: { readonly hashingKey: string },
+    readonly options: { readonly hashingKey: string },
   ) {
     if (
       typeof options?.hashingKey !== "string" ||
@@ -358,6 +358,10 @@ export class PortabilityExportStore {
           context.requesterMembershipId,
           context.userId,
         ],
+      );
+      await tx.query(
+        "SELECT public.portability_settle_temporary_hold($1::uuid,$2::integer)",
+        [scope.jobId, scope.fence],
       );
       this.throwIfAborted(options?.signal);
     });

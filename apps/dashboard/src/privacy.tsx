@@ -21,8 +21,8 @@ const en = {
   reductionDelay:
     "A shorter retention period starts only after 14 days. The current period stays in force until then.",
   pending: "A change to {days} days is waiting. It applies on {when} ({iso}).",
-  exportFirst:
-    "Save your own copy before you shorten retention or delete data. This page has no archive download.",
+  archives: "Archives and transfer",
+  exportFirst: "Save an archive before you shorten retention or delete data.",
   save: "Save retention",
   saved: "Saved settings are shown above.",
   daysInvalid: "Enter a whole number from 1 to 36500.",
@@ -81,8 +81,9 @@ const ru: Record<keyof typeof en, string> = {
   reductionDelay:
     "Укороченный срок начинает действовать только через 14 дней. До этого работает текущий срок.",
   pending: "Изменение на {days} дн. ещё ждёт. Оно применится {when} ({iso}).",
+  archives: "Архивы и перенос",
   exportFirst:
-    "Сохраните свою копию до сокращения срока или удаления. На этой странице нет скачивания архива.",
+    "Сохраните архив до сокращения срока хранения или удаления данных.",
   save: "Сохранить срок",
   saved: "Выше показаны сохранённые настройки.",
   daysInvalid: "Введите целое число от 1 до 36500.",
@@ -421,7 +422,11 @@ export function PrivacyPage({
                 .replaceAll("{iso}", data.pending.delete_after)}
             </p>
           )}
-          {data.export_warning === true && <p>{t.exportFirst}</p>}
+          {data.export_warning === true && (
+            <p>
+              {t.exportFirst} <Link to="/portability">{t.archives}</Link>
+            </p>
+          )}
           {!data.available && <p>{t.unavailable}</p>}
           <form className="settings-card" onSubmit={saveRetention}>
             <label htmlFor={daysId}>{t.days}</label>

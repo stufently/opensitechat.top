@@ -1,3 +1,6 @@
+import { registerPortability } from "./routes/portability.js";
+import { registerPortabilityTransfer } from "./routes/portability-transfer.js";
+import type { SafeTransferHttps } from "../../../packages/adapters/src/portability/transfer/safe-https.js";
 import Fastify from "fastify";
 import swagger from "@fastify/swagger";
 import { registerIntegrations } from "./routes/integrations.js";
@@ -29,6 +32,18 @@ import {
   createPrivacyRuntime,
   type PrivacyRuntime,
 } from "./privacy-runtime.js";
+import {
+  createTransferRuntime,
+  unfinishedStop,
+  closeDrainedPools,
+  type TransferRuntime,
+} from "./transfer-runtime.js";
+import {
+  createPortabilityRuntime,
+  type PortabilityRuntime,
+} from "./portability-runtime.js";
+import { ProjectTransferReadAuthority } from "../../../packages/adapters/src/portability/transfer/read-authority.js";
+import { registerTransferReadAuthority } from "./routes/transfer-authority.js";
 import { registerPrivacy } from "./routes/privacy.js";
 import { serializeRequest } from "./plugins/logging.js";
 import { Pool } from "pg";
@@ -54,6 +69,7 @@ export async function buildApp(
     realtimeChat?: ConversationsService;
     storage?: StoragePort;
     attachmentService?: AttachmentService;
+    transferHttps?: SafeTransferHttps;
   } = {},
 ) {
   const app = Fastify({
@@ -99,6 +115,8 @@ export async function buildApp(
   const jobs = new Pool({ connectionString: config.jobUrl, max: 2 });
   let closeOwnsPools = false;
   let runtime: PrivacyRuntime | undefined;
+  let transfer: TransferRuntime | undefined;
+  let portability: PortabilityRuntime | undefined;
   let aiTimer: ReturnType<typeof setInterval> | undefined;
   let watchdogTimer: ReturnType<typeof setInterval> | undefined;
   let watchdogPending: Promise<void> | undefined;
@@ -157,6 +175,41 @@ export async function buildApp(
       }
     };
     runtime = await createPrivacyRuntime(config, pool, jobs, storage, blocked);
+    transfer = await createTransferRuntime(config, pool, jobs);
+    portability = createPortabilityRuntime(
+      config,
+      pool,
+      jobs,
+      authPool,
+      storage,
+      runtime,
+      transfer,
+      { transferHttps: options.transferHttps },
+    );
+    if (
+      transfer.gates &&
+      transfer.journal &&
+      config.privacyJournal &&
+      config.transferJournal
+    ) {
+      await registerTransferReadAuthority(
+        app,
+        new ProjectTransferReadAuthority(
+          jobs,
+          authPool,
+          transfer.gates,
+          transfer.journal,
+          {
+            originId: config.privacyJournal.originId,
+            ledgerId: config.privacyJournal.ledgerId,
+            requiredFrom: config.privacyJournal.requiredFrom,
+            gateLedgerId: config.transferJournal.ledgerId,
+            gateRequiredFrom: config.transferJournal.requiredFrom,
+            hashingKey: config.hashingKey,
+          },
+        ),
+      );
+    }
     const auth = createAuth(authPool, config);
     await registerRealtime(
       app,
@@ -220,6 +273,21 @@ export async function buildApp(
       runtime.privacy,
       runtime.retention,
       { available: () => runtime!.available() },
+    );
+    await registerPortability(
+      app,
+      config,
+      auth,
+      authPool,
+      portability,
+      storage,
+    );
+    await registerPortabilityTransfer(
+      app,
+      config,
+      auth,
+      authPool,
+      portability?.transfers,
     );
     await registerAdministration(app, auth, authPool, pool);
     await registerGovernance(app, config, auth, authPool, pool);
@@ -321,7 +389,8 @@ export async function buildApp(
             await readOperationsState(config.operationsStatePath),
           ) ||
           !(await runtimeReady()) ||
-          !(await runtime!.ready())
+          !(await runtime!.ready()) ||
+          !(await transfer!.ready())
         )
           return reply.code(503).send({ ok: false });
       } catch {
@@ -338,6 +407,8 @@ export async function buildApp(
       for (const step of [
         () => ai.stop(),
         () => attachments.stop(),
+        () => portability?.stop() ?? Promise.resolve(),
+        () => transfer!.stop(),
         () => runtime!.stop(),
       ]) {
         try {
@@ -346,14 +417,8 @@ export async function buildApp(
           failures.push(stopError);
         }
       }
-      const settled = await Promise.allSettled([
-        pool.end(),
-        authPool.end(),
-        jobs.end(),
-      ]);
-      for (const result of settled) {
-        if (result.status === "rejected") failures.push(result.reason);
-      }
+      if (closeOwnsPools)
+        await closeDrainedPools([pool, authPool, jobs], failures);
       if (failures.length > 0) throw failures[0];
     });
     closeOwnsPools = true;
@@ -363,9 +428,26 @@ export async function buildApp(
       if (aiTimer) clearInterval(aiTimer);
       if (watchdogTimer) clearInterval(watchdogTimer);
       await watchdogPending;
-      await runtime?.stop().catch(() => undefined);
-      await app.close().catch(() => undefined);
-      await Promise.allSettled([pool.end(), authPool.end(), jobs.end()]);
+      let drainFailed = false;
+      for (const step of [
+        () => portability?.stop(),
+        () => transfer?.stop(),
+        () => runtime?.stop(),
+      ]) {
+        try {
+          await step();
+        } catch (stopError) {
+          drainFailed ||= unfinishedStop(stopError);
+        }
+      }
+      try {
+        await app.close();
+      } catch (stopError) {
+        drainFailed ||= unfinishedStop(stopError);
+      }
+      if (!drainFailed) {
+        await Promise.allSettled([pool.end(), authPool.end(), jobs.end()]);
+      }
     }
     throw error;
   }

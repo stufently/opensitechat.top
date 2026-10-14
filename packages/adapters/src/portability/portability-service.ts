@@ -2,7 +2,12 @@ import { createHmac } from "node:crypto";
 import { Temporal } from "@js-temporal/polyfill";
 import type { Pool } from "pg";
 import { DomainError } from "../../../contracts/src/common.js";
-import type { PortabilityQuotaPort } from "../../../domain/src/ports/portability-quota.js";
+import type { MigrationAuthorityPort } from "../../../domain/src/ports/migration-authority.js";
+import type {
+  ImportQuotaInput,
+  PortabilityQuotaPort,
+} from "../../../domain/src/ports/portability-quota.js";
+import type { PrivacyService } from "../../../domain/src/privacy/deletion.js";
 import {
   EXPORT_ARCHIVE_BUDGET,
   EXPORT_MANIFEST_ALLOWANCE,
@@ -22,7 +27,9 @@ import type {
   TombstonePort,
 } from "../../../domain/src/ports/tombstones.js";
 import { openArchive, type ArchiveReader } from "./zip.js";
+import { runCompletedReplay } from "./completed-replay.js";
 import { PortabilityExportPublisher } from "./export-publisher.js";
+import { ImportRunnerError, PortabilityImportRunner } from "./import-runner.js";
 import { PortabilityExportSnapshotStore } from "./export-snapshot-store.js";
 import {
   ExportPublicationError,
@@ -47,6 +54,13 @@ export interface PortabilityServiceOptions {
   readonly requiredFrom: string;
   readonly maximumArchiveBytes?: bigint;
   readonly transferGates?: ProjectTransferGateService;
+  readonly imports?: {
+    readonly privacy: PrivacyService;
+    readonly authorityFor: (
+      workspaceId: string,
+      enrollmentId: string,
+    ) => Promise<MigrationAuthorityPort>;
+  };
 }
 
 export interface PortabilityValidationView {
@@ -72,7 +86,7 @@ export interface PortabilityValidationView {
 
 export interface PortabilityJobView {
   readonly id: string;
-  readonly kind: "export" | "validate";
+  readonly kind: "export" | "validate" | "import" | "replay";
   readonly state: string;
   readonly validation?: PortabilityValidationView;
 }
@@ -128,6 +142,7 @@ export class PortabilityService {
   private readonly publisher: PortabilityExportPublisher;
   private readonly abort = new AbortController();
   private readonly archiveCap: bigint;
+  private readonly runners = new Set<PortabilityImportRunner>();
   private inflight: Promise<void> | null = null;
   private stopping = false;
 
@@ -315,6 +330,85 @@ export class PortabilityService {
     return this.job(scope, id);
   }
 
+  async requestImport(
+    actor: PortabilityActor,
+    input: { readonly validationId: string },
+    idempotencyKey: string,
+  ): Promise<PortabilityJobView> {
+    this.open();
+    const scope = actorOf(actor);
+    const validationId = uuid(input?.validationId, inputError());
+    const key = uuid(idempotencyKey, inputError());
+    if (!this.options.imports)
+      throw new DomainError(503, "PORTABILITY_AUTHORITY_REQUIRED");
+    const id = await withTenant(
+      this.tenantPool,
+      scope.workspaceId,
+      async (tx) => {
+        const created = await tx.query<{ result: unknown }>(
+          `SELECT public.portability_runtime_prepare_import(
+             $1::uuid, $2::uuid, $3::uuid, $4::text, $5::text
+           ) AS result`,
+          [
+            validationId,
+            key,
+            scope.membershipId,
+            scope.userId,
+            requesterHash(this.options.hashingKey, scope.userId),
+          ],
+        );
+        const prepared = preparedImport(created.rows[0]?.result);
+        const reserved = await this.quota.reserve(tx, {
+          ...prepared.dimensions,
+          jobId: prepared.id,
+          archiveHash: prepared.archiveHash,
+        });
+        await this.quota.bindArchive(tx, {
+          reservationId: reserved.id,
+          jobId: prepared.id,
+          archiveHash: prepared.archiveHash,
+        });
+        return prepared.id;
+      },
+    ).catch((error: unknown) => {
+      throw this.publicError(error);
+    });
+    return this.job(scope, id);
+  }
+
+  async requestReplay(
+    actor: PortabilityActor,
+    input: { readonly importJobId: string },
+    idempotencyKey: string,
+  ): Promise<PortabilityJobView> {
+    this.open();
+    const scope = actorOf(actor);
+    const importId = uuid(input?.importJobId, inputError());
+    const key = uuid(idempotencyKey, inputError());
+    if (!this.options.imports)
+      throw new DomainError(503, "PORTABILITY_AUTHORITY_REQUIRED");
+    const id = await withTenant(
+      this.tenantPool,
+      scope.workspaceId,
+      async (tx) => {
+        const result = await tx.query<{ id: string }>(
+          "SELECT public.portability_request_replay($1::uuid,$2::uuid,$3::uuid,$4::text,$5::text) AS id",
+          [
+            importId,
+            key,
+            scope.membershipId,
+            scope.userId,
+            requesterHash(this.options.hashingKey, scope.userId),
+          ],
+        );
+        return uuid(result.rows[0]?.id, unavailable());
+      },
+    ).catch((error: unknown) => {
+      throw this.publicError(error);
+    });
+    return this.job(scope, id);
+  }
+
   async job(actor: PortabilityActor, id: string): Promise<PortabilityJobView> {
     this.open();
     const scope = actorOf(actor);
@@ -383,14 +477,18 @@ export class PortabilityService {
     const scope = actorOf(actor);
     const jobId = uuid(id, denied());
     const current = await this.job(scope, jobId);
+    if (current.kind === "replay")
+      throw new DomainError(409, "PORTABILITY_REPLAY_REQUIRED");
     const status = await withTenant(
       this.tenantPool,
       scope.workspaceId,
       async (tx) => {
         const statement =
-          current.kind === "validate"
-            ? "SELECT public.portability_cancel_validation($1::uuid, $2::uuid, $3::text) AS status"
-            : "SELECT public.portability_cancel_export($1::uuid, $2::uuid, $3::text) AS status";
+          current.kind === "import"
+            ? "SELECT public.portability_cancel_import($1::uuid, $2::uuid, $3::text) AS status"
+            : current.kind === "validate"
+              ? "SELECT public.portability_cancel_validation($1::uuid, $2::uuid, $3::text) AS status"
+              : "SELECT public.portability_cancel_export($1::uuid, $2::uuid, $3::text) AS status";
         const result = await tx.query<{ status: unknown }>(statement, [
           jobId,
           scope.membershipId,
@@ -426,12 +524,21 @@ export class PortabilityService {
         ),
       );
     }
+    for (const runner of this.runners) {
+      drains.push(this.stopRunner(runner));
+    }
     let timer: ReturnType<typeof setTimeout> | undefined;
     let expired = false;
     const finished = Promise.all(drains).then((results) => {
+      let terminal: unknown;
+      let pendingDrain = false;
       for (const result of results) {
-        if (result !== undefined) throw result;
+        if (result === undefined) continue;
+        if (isStopPending(result)) pendingDrain = true;
+        else if (terminal === undefined) terminal = result;
       }
+      if (pendingDrain) throw new DomainError(503, "PORTABILITY_STOP_PENDING");
+      if (terminal !== undefined) throw terminal;
     });
     void finished.then(
       () => undefined,
@@ -455,6 +562,8 @@ export class PortabilityService {
     try {
       await this.expireOne();
       if (this.abort.signal.aborted) return;
+      await this.drainRunners();
+      if (this.runners.size > 0 || this.abort.signal.aborted) return;
       const claimed = await this.claimOne();
       if (!claimed) return;
       await this.advance(claimed);
@@ -464,6 +573,20 @@ export class PortabilityService {
   }
 
   private async expireOne(): Promise<void> {
+    const lifecycle = await this.jobPool.query<{
+      workspace_id: string;
+      id: string;
+    }>(
+      "SELECT workspace_id::text,id::text FROM public.portability_lifecycle_due(1)",
+    );
+    const due = lifecycle.rows[0];
+    if (due) {
+      await withTenant(this.jobPool, due.workspace_id, (tx) =>
+        tx.query("SELECT public.portability_lifecycle_expire($1::uuid)", [
+          due.id,
+        ]),
+      );
+    }
     const found = await this.jobPool.query<{
       workspace_id: string;
       id: string;
@@ -493,6 +616,47 @@ export class PortabilityService {
   }
 
   private async advance(claimed: ClaimedJob): Promise<void> {
+    const dispatched = await this.dispatch(claimed);
+    if (dispatched.phase === "cleanup") {
+      if (dispatched.kind === "import" && this.options.imports) {
+        await this.options.imports.privacy.reconcile(this.jobPool, {
+          signal: this.abort.signal,
+        });
+      }
+      await this.collect(claimed, dispatched.kind);
+      return;
+    }
+    if (dispatched.kind === "replay") {
+      const imports = this.options.imports;
+      if (!imports)
+        throw new DomainError(503, "PORTABILITY_AUTHORITY_REQUIRED");
+      try {
+        await runCompletedReplay({
+          jobPool: this.jobPool,
+          claim: claimed,
+          originId: this.options.originId,
+          expectedLedgerId: this.options.expectedLedgerId,
+          requiredFrom: this.options.requiredFrom,
+          hashingKey: this.options.hashingKey,
+          journal: this.options.journal,
+          privacy: imports.privacy,
+          authorityFor: imports.authorityFor,
+          signal: this.abort.signal,
+        });
+      } catch (error) {
+        if (!this.stopping && !this.abort.signal.aborted) {
+          await this.workerRetry(claimed, error).catch(() => undefined);
+        }
+        throw error;
+      }
+      return;
+    }
+    if (dispatched.kind === "import") {
+      if (dispatched.phase === "cleanup") return;
+      await this.runImport(claimed, dispatched.enrollmentId);
+      return;
+    }
+    if (dispatched.kind !== "export" && dispatched.kind !== "validate") return;
     const context = await this.context(claimed);
     if (context.kind === "validate") {
       await this.validateClaimed(claimed);
@@ -557,7 +721,7 @@ export class PortabilityService {
     });
   }
 
-  private async collect(claimed: ClaimedJob): Promise<void> {
+  private async collect(claimed: ClaimedJob, kind = "export"): Promise<void> {
     const prefix = `portability-spool/${claimed.jobId}/`;
     let keys: readonly string[] = [];
     try {
@@ -569,7 +733,11 @@ export class PortabilityService {
     }
     for (const key of keys) {
       if (this.abort.signal.aborted) return;
-      if (!key.startsWith(prefix)) return;
+      if (
+        !key.startsWith(prefix) &&
+        !key.startsWith(`${claimed.workspaceId}/portability/${claimed.jobId}/`)
+      )
+        throw unavailable();
       await this.storage.delete(key, { signal: this.abort.signal });
       if (!(await this.absent(key))) return;
       try {
@@ -585,7 +753,7 @@ export class PortabilityService {
         if (!hold(error)) throw error;
       });
       try {
-        if (await this.cleanupSql(claimed)) return;
+        if (await this.cleanupSql(claimed, kind)) return;
       } catch (error) {
         if (hold(error)) return;
         throw error;
@@ -692,6 +860,119 @@ export class PortabilityService {
       return;
     }
     throw raised;
+  }
+
+  private async dispatch(claimed: ClaimedJob): Promise<{
+    readonly kind: string;
+    readonly phase: string;
+    readonly state: string;
+    readonly enrollmentId: string | null;
+  }> {
+    const raw = await withTenant(
+      this.jobPool,
+      claimed.workspaceId,
+      async (tx) => {
+        const result = await tx.query<{ result: unknown }>(
+          "SELECT public.portability_worker_dispatch($1::uuid, $2::integer) AS result",
+          [claimed.jobId, claimed.fence],
+        );
+        return result.rows[0]?.result;
+      },
+    );
+    const row = record(raw);
+    const kind = text(row, "kind");
+    const phase = text(row, "phase");
+    const state = text(row, "state");
+    const enrollmentId =
+      row.enrollment_id === null || row.enrollment_id === undefined
+        ? null
+        : uuid(row.enrollment_id, unavailable());
+    if (kind === "import" && phase !== "cleanup" && enrollmentId === null)
+      throw unavailable();
+    return { kind, phase, state, enrollmentId };
+  }
+
+  private async runImport(
+    claimed: ClaimedJob,
+    enrollmentId: string | null,
+  ): Promise<void> {
+    const imports = this.options.imports;
+    if (!imports) throw new DomainError(503, "PORTABILITY_AUTHORITY_REQUIRED");
+    const enrollment = uuid(enrollmentId, unavailable());
+    let runner: PortabilityImportRunner | undefined;
+    let failure: unknown;
+    try {
+      const authority = await imports.authorityFor(
+        claimed.workspaceId,
+        enrollment,
+      );
+      if (this.stopping || this.abort.signal.aborted) throw unavailable();
+      runner = new PortabilityImportRunner(
+        this.tenantPool,
+        this.jobPool,
+        this.storage,
+        this.quota,
+        {
+          hashingKey: this.options.hashingKey,
+          originId: this.options.originId,
+          journal: this.options.journal,
+          privacy: imports.privacy,
+          authority,
+        },
+      );
+      this.runners.add(runner);
+      await runner.execute(claimed, { signal: this.abort.signal });
+    } catch (error) {
+      failure = error;
+    } finally {
+      if (runner) {
+        try {
+          await runner.stop();
+          this.runners.delete(runner);
+        } catch (stopError) {
+          if (failure === undefined || isStopPending(stopError))
+            failure = stopError;
+        }
+      }
+    }
+    if (failure === undefined) return;
+    const retained = runner !== undefined && this.runners.has(runner);
+    if (!retained && !this.stopping && !this.abort.signal.aborted) {
+      try {
+        await this.workerRetry(claimed, failure);
+      } catch {
+        // A stale or finished lease stays 42501. The work error remains.
+      }
+    }
+    throw failure;
+  }
+
+  private async workerRetry(
+    claimed: ClaimedJob,
+    error: unknown,
+  ): Promise<void> {
+    await withTenant(this.jobPool, claimed.workspaceId, async (tx) => {
+      await tx.query(
+        "SELECT public.portability_worker_retry($1::uuid, $2::integer, $3::text)",
+        [claimed.jobId, claimed.fence, retryCode(error)],
+      );
+    });
+  }
+
+  private async drainRunners(): Promise<void> {
+    for (const runner of [...this.runners]) {
+      await this.stopRunner(runner);
+    }
+  }
+
+  private stopRunner(runner: PortabilityImportRunner): Promise<unknown> {
+    return runner.stop().then(
+      () => {
+        this.runners.delete(runner);
+        return undefined;
+      },
+      (error: unknown) => error,
+    );
   }
 
   private async importContext(
@@ -908,13 +1189,18 @@ export class PortabilityService {
     });
   }
 
-  private async cleanupSql(claimed: ClaimedJob): Promise<boolean> {
+  private async cleanupSql(
+    claimed: ClaimedJob,
+    kind: string,
+  ): Promise<boolean> {
     const result = await withTenant(
       this.jobPool,
       claimed.workspaceId,
       async (tx) => {
         return tx.query<{ done: boolean }>(
-          "SELECT public.portability_export_cleanup($1::uuid, $2::integer) AS done",
+          kind === "export"
+            ? "SELECT public.portability_export_cleanup($1::uuid, $2::integer) AS done"
+            : "SELECT public.portability_lifecycle_cleanup($1::uuid, $2::integer) AS done",
           [claimed.jobId, claimed.fence],
         );
       },
@@ -929,8 +1215,21 @@ export class PortabilityService {
       });
       await stream.cancel();
       return false;
-    } catch {
-      return true;
+    } catch (error) {
+      const missing = error as {
+        code?: string;
+        name?: string;
+        message?: string;
+        $metadata?: { httpStatusCode?: number };
+      };
+      if (
+        missing?.code === "ENOENT" ||
+        missing?.message === "SPOOL_NOT_FOUND" ||
+        ((missing?.name === "NoSuchKey" || missing?.name === "NotFound") &&
+          missing?.$metadata?.httpStatusCode === 404)
+      )
+        return true;
+      throw error;
     }
   }
 
@@ -940,8 +1239,12 @@ export class PortabilityService {
 
   private publicError(error: unknown): DomainError {
     if (error instanceof DomainError) return error;
+    if (isStopPending(error))
+      return new DomainError(503, "PORTABILITY_STOP_PENDING");
     if (this.stopping || this.abort.signal.aborted) return unavailable();
     const state = sqlState(error);
+    if (state === "P0047")
+      return new DomainError(503, "PORTABILITY_AUTHORITY_REQUIRED");
     if (state === "23505") return new DomainError(409, "PORTABILITY_CONFLICT");
     if (state === "42501" && /selfhosted/i.test(sqlMessage(error)))
       return unavailable();
@@ -992,7 +1295,13 @@ function requesterHash(hashingKey: string, userId: string): string {
 function viewOf(status: unknown, jobId: string): PortabilityJobView {
   const row = record(status);
   const kind = text(row, "kind");
-  if (text(row, "id") !== jobId || (kind !== "export" && kind !== "validate"))
+  if (
+    text(row, "id") !== jobId ||
+    (kind !== "export" &&
+      kind !== "validate" &&
+      kind !== "import" &&
+      kind !== "replay")
+  )
     throw denied();
   const view: PortabilityJobView = {
     id: jobId,
@@ -1039,6 +1348,81 @@ function validationView(value: unknown): PortabilityValidationView {
     warnings: warningList(row.warnings),
     errors: issueList(row.errors),
   };
+}
+
+function preparedImport(value: unknown): {
+  readonly id: string;
+  readonly archiveHash: string;
+  readonly dimensions: ImportQuotaInput;
+} {
+  const row = record(value);
+  const allowed = ["archive_hash", "dimensions", "id", "state"];
+  for (const key of Object.keys(row)) {
+    if (!allowed.includes(key)) throw unavailable();
+  }
+  const state = text(row, "state");
+  if (!/^[a-z_]{1,32}$/.test(state)) throw unavailable();
+  return {
+    id: uuid(text(row, "id"), unavailable()),
+    archiveHash: hashText(row.archive_hash, unavailable()),
+    dimensions: importDimensions(row.dimensions),
+  };
+}
+
+function importDimensions(value: unknown): ImportQuotaInput {
+  const row = record(value);
+  const allowed = [
+    "dialogsByUtcMonth",
+    "invitations",
+    "kind",
+    "knowledgeChunks",
+    "knowledgeSources",
+    "materializedBytes",
+    "sites",
+    "temporaryBytes",
+  ];
+  for (const key of Object.keys(row)) {
+    if (!allowed.includes(key)) throw unavailable();
+  }
+  if (text(row, "kind") !== "import") throw unavailable();
+  const temporaryBytes = decimalText(row.temporaryBytes);
+  if (temporaryBytes !== "0") throw unavailable();
+  return {
+    kind: "import",
+    sites: safeInt(row.sites),
+    invitations: safeInt(row.invitations),
+    temporaryBytes,
+    materializedBytes: decimalText(row.materializedBytes),
+    knowledgeSources: safeInt(row.knowledgeSources),
+    knowledgeChunks: safeInt(row.knowledgeChunks),
+    dialogsByUtcMonth: dialogs(row.dialogsByUtcMonth),
+  };
+}
+
+function retryCode(error: unknown): string {
+  const code =
+    error instanceof DomainError
+      ? error.code
+      : error instanceof ImportRunnerError
+        ? error.code
+        : sqlState(error) === "P0047"
+          ? "PORTABILITY_AUTHORITY_REQUIRED"
+          : "PORTABILITY_RETRY";
+  if (
+    code === "PORTABILITY_AUTHORITY_REQUIRED" ||
+    code === "TRANSFER_REPLAY_REQUIRED" ||
+    code === "PORTABILITY_IO" ||
+    code === "PORTABILITY_RETRY"
+  ) {
+    return code;
+  }
+  return "PORTABILITY_RETRY";
+}
+
+function isStopPending(error: unknown): boolean {
+  if (error instanceof DomainError)
+    return error.code === "PORTABILITY_STOP_PENDING";
+  return error instanceof ImportRunnerError && error.code === "STOP_TIMEOUT";
 }
 
 function measuredResult(

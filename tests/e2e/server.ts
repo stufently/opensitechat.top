@@ -1,3 +1,8 @@
+import {
+  startPortabilityBrowserAuthority,
+  createPortabilityBrowserFixture,
+  inspectPortabilityBrowserFixture,
+} from "./portability-fixture.js";
 import { createServer } from "node:http";
 import { randomUUID, createHmac } from "node:crypto";
 import { Pool } from "pg";
@@ -17,6 +22,10 @@ import { WebhooksService } from "../../packages/domain/src/integrations/webhooks
 import type { WebhookPort } from "../../packages/domain/src/ports/webhooks.js";
 import { startAttachmentWorker } from "../../apps/worker/src/handlers/attachments.js";
 import { startPrivacyWorker } from "../../apps/worker/src/handlers/privacy.js";
+import { startPortabilityWorker } from "../../apps/worker/src/handlers/portability.js";
+import { createPortabilityRuntime } from "../../apps/api/src/portability-runtime.js";
+import { createTransferRuntime } from "../../apps/api/src/transfer-runtime.js";
+import { enrollLocalTransferGateLedger } from "../../packages/adapters/src/portability/transfer/gate-ledger.js";
 import { createPrivacyRuntime } from "../../apps/api/src/privacy-runtime.js";
 import { enrollLocalTombstoneStore } from "../../packages/adapters/src/privacy/tombstones.js";
 import { createStorage } from "../../apps/api/src/storage.js";
@@ -31,7 +40,17 @@ const privacyJournalMirror = await mkdtemp("/var/tmp/osc-test-privacy-mirror-");
 await chmod(storagePath, 0o700);
 await chmod(privacyJournalDirectory, 0o700);
 await chmod(privacyJournalMirror, 0o700);
+const portabilityRoot = await mkdtemp("/var/tmp/osc-browser-spool-");
+const portabilitySpool = `${portabilityRoot}/spool`;
+const transferDirectory = await mkdtemp("/var/tmp/osc-browser-gates-");
+const transferMirror = await mkdtemp("/var/tmp/osc-browser-gates-mirror-");
 const privacyOriginId = randomUUID();
+const transferCoverage = await enrollLocalTransferGateLedger({
+  directory: transferDirectory,
+  backupDirectory: transferMirror,
+  originId: privacyOriginId,
+  retainedFrom: "2020-01-01T00:00:00.000Z",
+});
 const privacyCoverage = await enrollLocalTombstoneStore({
   directory: privacyJournalDirectory,
   backupDirectory: privacyJournalMirror,
@@ -44,6 +63,14 @@ const c = {
   widgetUrl: "http://localhost:6432",
   port: 6432,
   storagePath,
+  portability: { spoolPath: portabilitySpool },
+  transferJournal: {
+    directory: transferDirectory,
+    backupDirectory: transferMirror,
+    originId: privacyOriginId,
+    ledgerId: transferCoverage.ledger_id,
+    requiredFrom: transferCoverage.retained_from,
+  },
   privacyJournal: {
     directory: privacyJournalDirectory,
     backupDirectory: privacyJournalMirror,
@@ -144,17 +171,6 @@ const webhookPort: WebhookPort = {
     return { status: "permanent", code: "REJECTED" };
   },
 };
-const app = await buildApp(
-  c,
-  providers,
-  {
-    async send(message) {
-      mailbox.push({ url: message.url, purpose: message.purpose });
-    },
-  },
-  { webhookPort },
-);
-await app.listen({ port: 6432, host: "127.0.0.1" });
 const attachmentTenant = new Pool({ connectionString: c.tenantUrl, max: 4 }),
   attachmentJobs = new Pool({ connectionString: c.jobUrl, max: 2 });
 const privacyRuntime = await createPrivacyRuntime(
@@ -163,6 +179,44 @@ const privacyRuntime = await createPrivacyRuntime(
   attachmentJobs,
   createStorage(c),
   async () => false,
+);
+const portabilityAuth = new Pool({ connectionString: c.authUrl, max: 3 });
+const transferRuntime = await createTransferRuntime(
+  c,
+  attachmentTenant,
+  attachmentJobs,
+);
+const portabilityAuthority = await startPortabilityBrowserAuthority(
+  c,
+  attachmentJobs,
+  portabilityAuth,
+  transferRuntime,
+);
+const portabilityRuntime = createPortabilityRuntime(
+  c,
+  attachmentTenant,
+  attachmentJobs,
+  portabilityAuth,
+  createStorage(c),
+  privacyRuntime,
+  transferRuntime,
+  { transferHttps: portabilityAuthority.https },
+);
+if (!portabilityRuntime) throw new Error("PORTABILITY_RUNTIME_REQUIRED");
+const app = await buildApp(
+  c,
+  providers,
+  {
+    async send(message) {
+      mailbox.push({ url: message.url, purpose: message.purpose });
+    },
+  },
+  { webhookPort, transferHttps: portabilityAuthority.https },
+);
+await app.listen({ port: 6432, host: "127.0.0.1" });
+const portabilityWorker = startPortabilityWorker(
+  portabilityRuntime.service,
+  () => false,
 );
 if (!privacyRuntime.writerOptions)
   throw new Error("PRIVACY_WRITER_OPTIONS_REQUIRED");
@@ -401,6 +455,40 @@ const website = createServer((req, res) => {
       res.statusCode = 500;
       res.end("Governance fixture failed");
     });
+    return;
+  }
+  if (req.method === "POST" && req.url === "/portability-test/fixture") {
+    void createPortabilityBrowserFixture(c, database, attachmentTenant)
+      .then((fixture) => {
+        res.setHeader("Content-Type", "application/json");
+        res.setHeader("Cache-Control", "no-store");
+        res.end(
+          JSON.stringify({
+            ...fixture,
+            sourceUrl: portabilityAuthority.origin,
+          }),
+        );
+      })
+      .catch(() => {
+        res.statusCode = 500;
+        res.end("Portability fixture failed");
+      });
+    return;
+  }
+  if (req.method === "GET" && req.url?.startsWith("/portability-test/state?")) {
+    const source =
+      new URL(req.url, "http://localhost:6433").searchParams.get("source") ??
+      "";
+    void inspectPortabilityBrowserFixture(database, source)
+      .then((state) => {
+        res.setHeader("Content-Type", "application/json");
+        res.setHeader("Cache-Control", "no-store");
+        res.end(JSON.stringify(state));
+      })
+      .catch(() => {
+        res.statusCode = 404;
+        res.end("Unknown portability fixture");
+      });
     return;
   }
   if (req.method === "POST" && req.url === "/privacy-test/fixture") {
@@ -694,8 +782,7 @@ const website = createServer((req, res) => {
         await new Promise((resolve) => setTimeout(resolve, 500));
       }
       if (
-        !snapshot ||
-        snapshot.state !== "completed" ||
+        snapshot?.state !== "completed" ||
         snapshot.seqs.includes(range.through)
       ) {
         fail(res, 500, "Range barrier did not finish");
@@ -815,6 +902,11 @@ website.listen(6433, "127.0.0.1");
 for (const signal of ["SIGTERM", "SIGINT"] as const)
   process.once(signal, async () => {
     website.close();
+    await portabilityWorker.stop();
+    await portabilityRuntime.stop();
+    await portabilityAuthority.stop();
+    await transferRuntime.stop();
+    await portabilityAuth.end();
     await privacyWorker.stop();
     await attachmentWorker.stop();
     await privacyRuntime.stop();
@@ -825,5 +917,8 @@ for (const signal of ["SIGTERM", "SIGINT"] as const)
     await rm(c.storagePath, { recursive: true, force: true });
     await rm(privacyJournalDirectory, { recursive: true, force: true });
     await rm(privacyJournalMirror, { recursive: true, force: true });
+    await rm(portabilityRoot, { recursive: true, force: true });
+    await rm(transferDirectory, { recursive: true, force: true });
+    await rm(transferMirror, { recursive: true, force: true });
     process.exit(0);
   });

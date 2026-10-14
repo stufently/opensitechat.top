@@ -1,0 +1,212 @@
+[
+  {
+    "path": "apps/api/src/app.ts",
+    "sha256": "22ff8b271c093b45e791bca709da634a55f7d47ef7f68ca355961557853c57db",
+    "bytes": 14295
+  },
+  {
+    "path": "apps/api/src/cli/privacy-operations.ts",
+    "sha256": "5c7f67be814dda78b5455fceeeabacac28bcfb9d83b9551db8ad1524dd213442",
+    "bytes": 9173
+  },
+  {
+    "path": "apps/api/src/portability-downloads.ts",
+    "sha256": "296a66235a96ddeecab6333903dc4e7e193841d8958982d7df013eb91f87dcaf",
+    "bytes": 8344
+  },
+  {
+    "path": "apps/api/src/portability-operators.ts",
+    "sha256": "3865ca0d1aae7616b930e6b95030f62e41dcb37f91ee4a65374b4a640046f56b",
+    "bytes": 2354
+  },
+  {
+    "path": "apps/api/src/portability-runtime.ts",
+    "sha256": "000f88af213a21dacd1e08c1d63a696e1c4ae2b9f3d0eb99db846c9d9b2e8a62",
+    "bytes": 5214
+  },
+  {
+    "path": "apps/api/src/portability-transfer-actions.ts",
+    "sha256": "a0932a7eeb4453ffcc8fef64afa34dbc05da4f19d35451383a5a2609a22b8ae2",
+    "bytes": 5854
+  },
+  {
+    "path": "apps/api/src/routes/portability-transfer.ts",
+    "sha256": "7cd8737b4c8bbdb11539d0e932ec00c8e2603e6f80c053a0498e926e0223256c",
+    "bytes": 10591
+  },
+  {
+    "path": "apps/api/src/routes/portability.ts",
+    "sha256": "49d0dd4018932502818563dcf61989986289d37e05a55a88e6b0c2ff2d83aa77",
+    "bytes": 14175
+  },
+  {
+    "path": "apps/api/src/transfer-runtime.ts",
+    "sha256": "0872ba1289f8e4b39fc3187adda928087b653ea5d9e76cff84f104dd342d1599",
+    "bytes": 12039
+  },
+  {
+    "path": "apps/dashboard/src/main.tsx",
+    "sha256": "ad4a087a146f4f0e8317546637519bc6bd02f985fe63dabb9a5acbe26aebf703",
+    "bytes": 52100
+  },
+  {
+    "path": "apps/dashboard/src/portability.tsx",
+    "sha256": "25ea8a023a0b3e9326db58bdd8bae3bc7ae7ccedbbfc1c08c6df4dcb7067d62f",
+    "bytes": 50291
+  },
+  {
+    "path": "apps/dashboard/src/privacy.tsx",
+    "sha256": "292694c683de36915815ee4ecf2a86e240ffd4d11f8df32f212c1914f94fdc14",
+    "bytes": 21708
+  },
+  {
+    "path": "apps/worker/src/handlers/portability.ts",
+    "sha256": "463a0d697acd58c247cf5d950c0e266c5f13b1dfbd008c725a91044bd53a11bd",
+    "bytes": 3038
+  },
+  {
+    "path": "apps/worker/src/main.ts",
+    "sha256": "77c32bf20d9d86c998400033490ea38c8e0adc5306d8262bdcb71f32154af303",
+    "bytes": 9004
+  },
+  {
+    "path": "docs/operations/transfer-journal.md",
+    "sha256": "e5bba16843ce5f0ebd1d44ddbc7b614d0d4295cf56887a6e8e595ac725ea8e2c",
+    "bytes": 2408
+  },
+  {
+    "path": "packages/adapters/src/portability/completed-replay.ts",
+    "sha256": "8f1e68f6fd40b13bee5cee5db602a5cc1ee6ef7d92f9ed5c35d3cdec8aa760b6",
+    "bytes": 14019
+  },
+  {
+    "path": "packages/adapters/src/portability/export-store.ts",
+    "sha256": "2eb44b669f8507e83092c8e32b4a655abeaacef37afb4a68c0fc2a3c87709a24",
+    "bytes": 27610
+  },
+  {
+    "path": "packages/adapters/src/portability/portability-service.ts",
+    "sha256": "337a4132fdb8405acbb7fcb9512c266bf738a942699bea6adec12fedeb91a39f",
+    "bytes": 52082
+  },
+  {
+    "path": "packages/adapters/src/portability/transfer/cancellation.ts",
+    "sha256": "b9d9c7743a4075585e281f2b74d8a13a58c1a84852d5a9a147c376f9782e5e5a",
+    "bytes": 7303
+  },
+  {
+    "path": "packages/adapters/src/portability/transfer/gate-service.ts",
+    "sha256": "16a8e25dfad97bf8176028b4e4f9137e3f120b5e2261cfd5ce6d22577f438e76",
+    "bytes": 16571
+  },
+  {
+    "path": "packages/adapters/src/portability/upload-store.ts",
+    "sha256": "06ff38e4d89408e952ee4db28c2ddd93d63739e6ccb206de304181f3542ffd05",
+    "bytes": 15113
+  },
+  {
+    "path": "packages/contracts/src/config.ts",
+    "sha256": "ee1709b6e3716f3025b40aaad29d485ac4bfab1b8f30529a0bb72c18ee4245b4",
+    "bytes": 18606
+  },
+  {
+    "path": "packages/db/migrations/0047-portability-runtime.sql",
+    "sha256": "870a2707ecbc66b5d1f9b6a13454fe2f38a2b09fa66338faa2d7f3e4d5adef89",
+    "bytes": 160971
+  },
+  {
+    "path": "scripts/operations/privacy-ownership.ts",
+    "sha256": "13c58507c6bf2afe635e7e7d64383037d14b3932f0762df6a57c1a799a065636",
+    "bytes": 26792
+  },
+  {
+    "path": "tests/e2e/portability-fixture.ts",
+    "sha256": "c0621e92e4643e99e929652f130516b98ab20d86f69ba4a411e3469b2286d37f",
+    "bytes": 6030
+  },
+  {
+    "path": "tests/e2e/portability-transfer.spec.ts",
+    "sha256": "197de1f169027304cd8b13347262fd63a7ea88e39faf5e78a75336d7959a2067",
+    "bytes": 17833
+  },
+  {
+    "path": "tests/e2e/portability.spec.ts",
+    "sha256": "c02bba7d74521b11ba1c6f964e7dd06e65b33a7a6b332eb597c59e6a849a09f6",
+    "bytes": 3924
+  },
+  {
+    "path": "tests/e2e/server.ts",
+    "sha256": "1a6f5891fc10dcdfe5bb1046f53aa36576d011540ec19be095dc36cabddd4707",
+    "bytes": 35226
+  },
+  {
+    "path": "tests/integration/portability-api.test.ts",
+    "sha256": "e35a28d1b089cb756b5033384c0a8d4f21a802cc29bfb078821b47b987c8277f",
+    "bytes": 32765
+  },
+  {
+    "path": "tests/integration/portability-transfer-api.test.ts",
+    "sha256": "eec5da401a4791883ec54530dcd3c9d4a97d7fbafc0f9170970cad3bed94da66",
+    "bytes": 9974
+  },
+  {
+    "path": "tests/integration/transfer-runtime.test.ts",
+    "sha256": "b8940e58ea75c4f335c7ee3777f0e5ed3315abf5c70c35d03777e9bd2873194f",
+    "bytes": 14548
+  },
+  {
+    "path": "tests/portability/completed-lineage.test.ts",
+    "sha256": "47681dc25195bc5df0cc710c73f16ae8a388973376534afc83df4f07fd62d13e",
+    "bytes": 11837
+  },
+  {
+    "path": "tests/portability/download-lifecycle.test.ts",
+    "sha256": "4a5889b564cd9054dffbeb710589a104037108b0140df06cee762fec575d829d",
+    "bytes": 3833
+  },
+  {
+    "path": "tests/portability/function-ownership.integration.test.ts",
+    "sha256": "12b84061b9b2b7caeaf51b7500d2e62f9aa11a39b13fe809ff82824ea1baff04",
+    "bytes": 3344
+  },
+  {
+    "path": "tests/portability/helpers/enrolled-transfer-fixture.ts",
+    "sha256": "cc2847ffcf9b3f29c13a0a4e2d105d3e1ad753504a2d5e04f22a9cec799ae33b",
+    "bytes": 3362
+  },
+  {
+    "path": "tests/portability/helpers/operator-import-fixture.ts",
+    "sha256": "ff4039d9f9266afe773ad3e4a4511b72f95713caa787c68b2d59f9cf4b04e2c2",
+    "bytes": 4324
+  },
+  {
+    "path": "tests/portability/lifecycle-cleanup.test.ts",
+    "sha256": "b86818115b4f2952ffdbddff871cc829cd02d4a96f1d4f9be74006c00b86739c",
+    "bytes": 9821
+  },
+  {
+    "path": "tests/portability/selfhost-quota-adapter.integration.test.ts",
+    "sha256": "8811d5b79d0398f0273c6b8a929ec1251716fb0f08d5cbf24f70ef29e0583727",
+    "bytes": 16888
+  },
+  {
+    "path": "tests/portability/transfer-authority/cancellation.test.ts",
+    "sha256": "fdf91fb49bccdaca135f7472309d3b2d40832980d058e6ca061c009b76cb4b8d",
+    "bytes": 6168
+  },
+  {
+    "path": "tests/portability/transfer-enrollment-cli.test.ts",
+    "sha256": "29f8beb337d60574ac622b595f5f8681a7c1713ef465e97315e7f98deaa5be5f",
+    "bytes": 8650
+  },
+  {
+    "path": "tests/portability/worker-dispatch.test.ts",
+    "sha256": "2450cefb42ef291c11c3be1ac3fbfb3fbb84e63ef49fd34c30d9aa53d4e4b2d2",
+    "bytes": 6165
+  },
+  {
+    "path": "tests/portability/worker-loop.test.ts",
+    "sha256": "32e267063a3f83bf0f5d2b3ae813ab2d4f6db60189fd2961935cc9b0a459db4c",
+    "bytes": 2553
+  }
+]

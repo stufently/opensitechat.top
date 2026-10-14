@@ -33,6 +33,7 @@ import {
   Send,
   PanelRight,
 } from "lucide-react";
+import { PortabilityPage } from "./portability.js";
 import { IntegrationsPage } from "./integrations.js";
 import { OwnershipPage } from "./governance.js";
 import { FactorChallenge, SecurityPage, SecurityBoundary } from "./security.js";
@@ -348,6 +349,13 @@ function Shell({ user }: { user: { name: string; email: string } }) {
       localStorage.setItem("osc:workspace", linkedWorkspace);
     }
   }, [linkedWorkspace, workspaces.data]);
+  if (routerLocation.pathname === "/portability")
+    return (
+      <main className="main">
+        <Language />
+        <PortabilityPage />
+      </main>
+    );
   const jobRoute = /^\/deletion-jobs\/[^/]+$/.test(routerLocation.pathname);
   if (jobRoute) {
     return (
@@ -438,6 +446,14 @@ function Shell({ user }: { user: { name: string; email: string } }) {
             <NavLink to="/privacy">
               <Lock size={19} />
               {i18n.language.startsWith("ru") ? "Приватность" : "Privacy"}
+            </NavLink>
+          )}
+          {w.role !== "agent" && (
+            <NavLink to="/portability">
+              <Globe size={19} />
+              {i18n.language.startsWith("ru")
+                ? "Архивы и перенос"
+                : "Archives and transfer"}
             </NavLink>
           )}
           <NavLink to="/security">

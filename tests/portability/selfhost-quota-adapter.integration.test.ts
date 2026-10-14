@@ -182,7 +182,7 @@ function store(
   });
 }
 
-test("upload admission grants the global room, publish keeps it, and the next begin rolls back", async () => {
+test("ready upload keeps actual bytes and original retry cap; other workspace can reserve only the remainder", async () => {
   await useDatabase(async (db) => {
     const actor = (await db.member("owner")).actor;
     const quota = new SelfhostProtocolQuota();
@@ -250,7 +250,7 @@ test("upload admission grants the global room, publish keeps it, and the next be
     const sha256 = digest(`published:${jobId}`);
     await uploads.publish(admission, { sha256, bytes: 100n });
     expect(await uploadRow(db, jobId)).toMatchObject({
-      temporary_byte_cap: "1024",
+      temporary_byte_cap: "100",
       quota_reservation_id: admission.reservationId,
       quota_state: "committed",
       actual_bytes: "100",
@@ -272,9 +272,40 @@ test("upload admission grants the global room, publish keeps it, and the next be
       code: "PORTABILITY_FORBIDDEN",
     });
     expect(releaseError.details).toBeUndefined();
-    expect((await uploadRow(db, jobId))?.temporary_byte_cap).toBe("1024");
+    expect((await uploadRow(db, jobId))?.temporary_byte_cap).toBe("100");
 
     const other = (await db.member("owner")).actor;
+    const stableReplay = await withTenant(
+      db.pool,
+      actor.workspaceId,
+      async (tx) => {
+        await lockWorkspace(tx, actor.workspaceId);
+        return quota.reserveTemporaryUpTo(tx, {
+          jobId,
+          kind: "upload",
+          archiveHash: null,
+          maximumBytes: "2048",
+        });
+      },
+    );
+    expect(stableReplay).toEqual({
+      id: admission.reservationId,
+      reservedBytes: "1024",
+    });
+    const remainder = await uploads.begin({
+      jobId: randomUUID(),
+      writerId: randomUUID(),
+      objectId: randomUUID(),
+      originId: randomUUID(),
+      workspaceId: other.workspaceId,
+      membershipId: other.membershipId,
+      userId: other.userId,
+      maximumBytes: 2048n,
+    });
+    expect(remainder.maximumBytes).toBe(924n);
+    expect((await uploadRow(db, remainder.jobId))?.temporary_byte_cap).toBe(
+      "924",
+    );
     const otherJobId = randomUUID();
     const capacity = await uploads
       .begin({
@@ -304,7 +335,7 @@ test("upload admission grants the global room, publish keeps it, and the next be
       objects: 0,
       writers: 0,
     });
-    expect((await uploadRow(db, jobId))?.temporary_byte_cap).toBe("1024");
+    expect((await uploadRow(db, jobId))?.temporary_byte_cap).toBe("100");
   });
 }, 120_000);
 

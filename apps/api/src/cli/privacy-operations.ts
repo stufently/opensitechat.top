@@ -1,3 +1,4 @@
+import { closeDrainedPools } from "../transfer-runtime.js";
 import { timingSafeEqual } from "node:crypto";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
@@ -9,9 +10,31 @@ import {
   enrollLocalTombstoneStore,
   LocalTombstoneStore,
 } from "../../../../packages/adapters/src/privacy/tombstones.js";
+import { enrollLocalTransferGateLedger } from "../../../../packages/adapters/src/portability/transfer/gate-ledger.js";
 import { loadConfig } from "../../../../packages/contracts/src/config.js";
 import { createStorage } from "../storage.js";
 import { PrivacyService } from "../../../../packages/domain/src/privacy/deletion.js";
+
+/** Internal shutdown boundary; callers retain borrowed pools until owned work stops. */
+export async function stopPrivacyOperatorResources(
+  privacy: Pick<PrivacyService, "stop"> | undefined,
+  cleaner: Pick<PrivacyQueueCleaner, "stop">,
+  pools: readonly Pick<Pool, "end">[],
+): Promise<void> {
+  const failures: unknown[] = [];
+  try {
+    await privacy?.stop();
+  } catch (error) {
+    failures.push(error);
+  }
+  try {
+    await cleaner.stop();
+  } catch (error) {
+    failures.push(error);
+  }
+  await closeDrainedPools(pools, failures);
+  if (failures.length) throw failures[0];
+}
 
 type Proof = {
   schema_version: 1;
@@ -83,9 +106,37 @@ export async function runPrivacyOperator(
   const [command, ...extra] = argv;
   if (
     extra.length ||
-    (command !== "enroll" && command !== "replay" && command !== "journal")
+    (command !== "enroll" &&
+      command !== "enroll-transfer" &&
+      command !== "replay" &&
+      command !== "journal")
   )
     throw new Error("INVALID_ARGUMENT");
+  if (command === "enroll-transfer") {
+    if (env.OSC_OPERATOR_COMMAND !== "enroll-transfer")
+      throw new Error("INVALID_ARGUMENT");
+    const directory = env.OSC_ENROLL_JOURNAL_DIRECTORY;
+    const backupDirectory = env.OSC_ENROLL_JOURNAL_MIRROR;
+    const originId = env.OSC_ENROLL_ORIGIN_ID;
+    const retainedFrom = env.OSC_ENROLL_REQUIRED_FROM;
+    if (!directory || !backupDirectory || !originId || !retainedFrom)
+      throw new Error("INVALID_ARGUMENT");
+    const coverage = await enrollLocalTransferGateLedger({
+      directory,
+      backupDirectory,
+      originId,
+      retainedFrom,
+    });
+    return {
+      ok: true as const,
+      operation: "enroll-transfer" as const,
+      ledger_id: coverage.ledger_id,
+      origin_id: coverage.origin_id,
+      required_from: coverage.retained_from,
+      cursor: coverage.head.cursor,
+      digest: coverage.head.digest,
+    };
+  }
   if (command === "enroll") {
     if (env.OSC_OPERATOR_COMMAND !== "install")
       throw new Error("INVALID_ARGUMENT");
@@ -160,19 +211,11 @@ export async function runPrivacyOperator(
   let stopPromise: Promise<void> | undefined;
   const stop = () => {
     stopPromise ??= (async () => {
-      const failures: unknown[] = [];
-      try {
-        await privacy?.stop();
-      } catch (error) {
-        failures.push(error);
-      }
-      try {
-        await cleaner.stop();
-      } catch (error) {
-        failures.push(error);
-      }
-      await Promise.allSettled([tenant.end(), jobs.end(), auth.end()]);
-      if (failures.length) throw failures[0];
+      await stopPrivacyOperatorResources(privacy, cleaner, [
+        tenant,
+        jobs,
+        auth,
+      ]);
     })();
     return stopPromise;
   };

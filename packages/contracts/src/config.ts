@@ -115,6 +115,18 @@ export const ConfigSchema = Type.Object({
       { additionalProperties: false },
     ),
   ),
+  transferJournal: Type.Optional(
+    Type.Object(
+      {
+        directory: Type.String({ minLength: 1 }),
+        backupDirectory: Type.String({ minLength: 1 }),
+        originId: Type.String({ minLength: 1 }),
+        ledgerId: Type.String({ minLength: 1 }),
+        requiredFrom: Type.String({ minLength: 1 }),
+      },
+      { additionalProperties: false },
+    ),
+  ),
   runtimeOriginId: Type.Optional(Type.String({ minLength: 1 })),
   port: Type.Integer({ minimum: 1, maximum: 65535 }),
   log: Type.Boolean(),
@@ -238,6 +250,91 @@ function privacySettings(
     },
     runtimeOriginId,
   };
+}
+
+function transferSettings(
+  env: NodeJS.ProcessEnv,
+  config: {
+    storagePath: string;
+    runtimeOriginId?: string;
+    privacyJournal?: {
+      directory: string;
+      backupDirectory: string;
+      originId: string;
+      ledgerId: string;
+      requiredFrom: string;
+    };
+    portability?: { spoolPath: string };
+  },
+):
+  | {
+      directory: string;
+      backupDirectory: string;
+      originId: string;
+      ledgerId: string;
+      requiredFrom: string;
+    }
+  | undefined {
+  const parts = [
+    env.TRANSFER_JOURNAL_PATH,
+    env.TRANSFER_JOURNAL_MIRROR_PATH,
+    env.TRANSFER_ORIGIN_ID,
+    env.TRANSFER_LEDGER_ID,
+    env.TRANSFER_REQUIRED_FROM,
+  ];
+  if (parts.filter((item) => item).length === 0) return undefined;
+  let journal: {
+    directory: string;
+    backupDirectory: string;
+    originId: string;
+    ledgerId: string;
+    requiredFrom: string;
+  };
+  try {
+    const parsed = privacySettings(
+      {
+        PRIVACY_JOURNAL_PATH: parts[0],
+        PRIVACY_JOURNAL_MIRROR_PATH: parts[1],
+        PRIVACY_ORIGIN_ID: parts[2],
+        PRIVACY_LEDGER_ID: parts[3],
+        PRIVACY_REQUIRED_FROM: parts[4],
+        RUNTIME_ORIGIN_ID: env.RUNTIME_ORIGIN_ID,
+      },
+      config.storagePath,
+    );
+    if (!parsed.journal) throw new Error("INVALID_PRIVACY_CONFIGURATION");
+    journal = parsed.journal;
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message === "INVALID_PRIVACY_CONFIGURATION"
+    )
+      throw new Error("INVALID_TRANSFER_CONFIGURATION");
+    throw error;
+  }
+  const privacy = config.privacyJournal;
+  const spool = config.portability?.spoolPath;
+  if (
+    !privacy ||
+    !spool ||
+    journal.originId !== privacy.originId ||
+    (config.runtimeOriginId !== undefined &&
+      config.runtimeOriginId !== journal.originId)
+  )
+    throw new Error("INVALID_TRANSFER_CONFIGURATION");
+  const occupied = [
+    privacy.directory,
+    privacy.backupDirectory,
+    resolve(config.storagePath),
+    resolve(spool),
+  ];
+  for (const directory of [journal.directory, journal.backupDirectory]) {
+    for (const other of occupied) {
+      if (nests(directory, other) || nests(other, directory))
+        throw new Error("INVALID_TRANSFER_CONFIGURATION");
+    }
+  }
+  return journal;
 }
 
 const DEFAULT_PORTABILITY_SPOOL = ".data/portability-spool";
@@ -418,6 +515,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       journalBackupDirectory: privacy.journal?.backupDirectory,
     }),
   };
+  config.transferJournal = transferSettings(env, config);
   if (
     [
       env.TELEGRAM_BOT_TOKEN,

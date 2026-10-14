@@ -276,6 +276,35 @@ const TRANSFER_FUNCTIONS: readonly PrivacyFunction[] = [
   fn("public.transfer_writer_admission_guard()", false),
 ];
 
+const PORTABILITY_RUNTIME_FUNCTIONS: readonly PrivacyFunction[] = [
+  fn("public.portability_operator_overview(uuid,text)", true),
+  fn("public.portability_operator_retry(uuid,uuid,text)", true),
+  fn("public.portability_settle_temporary_hold(uuid,integer)", true),
+  fn("public.portability_cancel_import(uuid,uuid,text)", true),
+  fn("public.portability_lifecycle_due(integer)", true),
+  fn("public.portability_lifecycle_expire(uuid)", true),
+  fn("public.portability_lifecycle_cleanup(uuid,integer)", true),
+  fn("public.portability_request_replay(uuid,uuid,uuid,text,text)", true),
+  fn("public.portability_replay_context(uuid,integer)", true),
+  fn("public.portability_replay_bind(uuid,integer,jsonb)", true),
+  fn("public.portability_replay_resolve(uuid,integer,text,uuid)", true),
+  fn("public.portability_replay_associate(uuid,integer,jsonb,jsonb)", true),
+  fn("public.portability_replay_complete(uuid,integer,jsonb)", true),
+
+  fn("public.portability_capture_import_lineage()", true),
+  fn("public.portability_lineage_privacy_barrier()", true),
+  fn("public.portability_completed_import_gc(uuid)", true),
+  fn("public.transfer_cancel_context(uuid,uuid,text)", true),
+  fn("public.transfer_apply_cancellation(jsonb,jsonb)", true),
+  fn("public.transfer_cancel_erase_guard()", false),
+  fn(
+    "public.portability_runtime_prepare_import(uuid,uuid,uuid,text,text)",
+    true,
+  ),
+  fn("public.portability_worker_dispatch(uuid,integer)", true),
+  fn("public.portability_worker_retry(uuid,integer,text)", true),
+];
+
 async function approvedFunctions(
   client: PoolClient,
 ): Promise<readonly PrivacyFunction[]> {
@@ -307,9 +336,17 @@ async function approvedFunctions(
     "SELECT 1 FROM public.schema_migrations WHERE version=$1",
     ["0046-transfer-authority.sql"],
   );
-  return transfers.rowCount === 1
-    ? [...withImports, ...TRANSFER_FUNCTIONS]
-    : withImports;
+  const withTransfers =
+    transfers.rowCount === 1
+      ? [...withImports, ...TRANSFER_FUNCTIONS]
+      : withImports;
+  const runtime = await client.query(
+    "SELECT 1 FROM public.schema_migrations WHERE version=$1",
+    ["0047-portability-runtime.sql"],
+  );
+  return runtime.rowCount === 1
+    ? [...withTransfers, ...PORTABILITY_RUNTIME_FUNCTIONS]
+    : withTransfers;
 }
 
 function fn(signature: string, securityDefiner: boolean): PrivacyFunction {
@@ -629,6 +666,18 @@ async function assertPrivacyRelations(
       name: "portability_transfer_enrollments",
       alter:
         "ALTER TABLE public.portability_transfer_enrollments OWNER TO osc_privacy",
+    },
+    {
+      migration: "0047-portability-runtime.sql",
+      name: "portability_import_lineage",
+      alter:
+        "ALTER TABLE public.portability_import_lineage OWNER TO osc_privacy",
+    },
+    {
+      migration: "0047-portability-runtime.sql",
+      name: "portability_import_lineage_maps",
+      alter:
+        "ALTER TABLE public.portability_import_lineage_maps OWNER TO osc_privacy",
     },
   ] as const;
   for (const spec of catalog) {

@@ -13,7 +13,7 @@ test("the released and portability capability owners match the trusted restore m
     const functions = await db.root.query<{ n: number }>(
       "SELECT count(*)::int AS n FROM pg_proc p JOIN pg_roles r ON r.oid=p.proowner JOIN pg_namespace s ON s.oid=p.pronamespace WHERE r.rolname='osc_privacy' AND s.nspname='public'",
     );
-    expect(functions.rows[0]?.n).toBe(149);
+    expect(functions.rows[0]?.n).toBe(171);
     await db.root.query(
       "ALTER FUNCTION public.portability_export_start(uuid,integer) OWNER TO CURRENT_USER",
     );
@@ -52,7 +52,7 @@ test("the no-owner restore manifest restores and verifies the private provenance
   }
 });
 
-test("transfer restore owns only the three fixed private tables with FORCE RLS", async () => {
+test("transfer and runtime restore own only the five fixed private tables with FORCE RLS", async () => {
   const db = attachmentDatabase();
   try {
     await db.start();
@@ -60,6 +60,8 @@ test("transfer restore owns only the three fixed private tables with FORCE RLS",
       "portability_transfer_gates",
       "portability_transfer_credentials",
       "portability_transfer_enrollments",
+      "portability_import_lineage",
+      "portability_import_lineage_maps",
     ]) {
       await db.root.query(`ALTER TABLE public.${table} OWNER TO CURRENT_USER`);
       await expect(verifyPrivacyFunctionOwners(db.root)).rejects.toThrow();

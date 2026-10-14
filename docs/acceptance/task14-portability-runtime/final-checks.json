@@ -1,0 +1,125 @@
+{
+  "helper_frozen": {
+    "unit": "14C",
+    "baseline": "ba31be4",
+    "frozen_at": "2026-10-14T02:20:58.105975+00:00",
+    "source_files": 42,
+    "functions": 171,
+    "private_owned_tables": 6,
+    "released_migrations_unchanged": 46,
+    "focused": {
+      "passed": 59,
+      "failed": 0,
+      "files": 13,
+      "seconds": 136.57,
+      "log": "final-focused-r2.log"
+    },
+    "browser": {
+      "passed": 18,
+      "failed": 0,
+      "duration": "2.5m",
+      "log": "browser-review-green-r1.log"
+    },
+    "typecheck_exit": 0,
+    "build_exit": 0,
+    "lint_exit": 0,
+    "leases": "released to Root",
+    "active_owned_processes": 0,
+    "whole_project_accepted": false,
+    "saas_accepted": false,
+    "cleanup_caveat": "see CLEANUP.json"
+  },
+  "source_hashes": {
+    "files": 42,
+    "mismatches": []
+  },
+  "root_verification": {
+    "types": {
+      "exit_code": 0,
+      "seconds": 1.87,
+      "argv": [
+        "bash",
+        "scripts/private-runtime.sh",
+        "node_modules/.bin/tsc",
+        "--noEmit"
+      ]
+    },
+    "lint": {
+      "exit_code": 0,
+      "seconds": 0.37,
+      "argv": [
+        "bash",
+        "scripts/private-runtime.sh",
+        "node_modules/.bin/biome",
+        "check",
+        "."
+      ],
+      "warnings": 27,
+      "infos": 21,
+      "errors": 0
+    },
+    "build": {
+      "exit_code": 0,
+      "seconds": 1.89,
+      "argv": [
+        "bash",
+        "scripts/private-runtime.sh",
+        "node_modules/.bin/tsx",
+        "scripts/build.ts"
+      ]
+    },
+    "source_hashes": {
+      "files": 42,
+      "mismatches": []
+    },
+    "regression": {
+      "exit_code": 0,
+      "wrapper_seconds": 454.45,
+      "summary": [
+        "Test Files  66 passed (66)",
+        "Tests  313 passed (313)",
+        "Duration  453.99s (tests 86%, import 13%, transform 1%)"
+      ],
+      "passed_tests": 313,
+      "passed_files": 66,
+      "vitest_seconds": 453.99,
+      "argv": [
+        "bash",
+        "scripts/private-runtime.sh",
+        "node_modules/.bin/vitest",
+        "run",
+        "tests/portability",
+        "tests/integration/privacy-accounting.test.ts",
+        "tests/integration/privacy-anonymous-api.test.ts",
+        "tests/integration/privacy-api.test.ts",
+        "tests/integration/privacy-barriers.test.ts",
+        "tests/integration/privacy-deletion.test.ts",
+        "tests/integration/privacy-dispatch.test.ts",
+        "tests/integration/privacy-operations.test.ts",
+        "tests/integration/privacy-portability.test.ts",
+        "tests/integration/privacy-purge.test.ts",
+        "tests/integration/privacy-queue.test.ts",
+        "tests/integration/privacy-realtime.test.ts",
+        "tests/integration/privacy-restore.test.ts",
+        "tests/integration/privacy-retention.test.ts",
+        "tests/integration/privacy-runtime.test.ts",
+        "tests/integration/privacy-tombstone-abort.test.ts",
+        "tests/integration/privacy-tombstone-store.test.ts",
+        "tests/integration/privacy-writers.test.ts",
+        "tests/privacy-worker-stop.test.ts",
+        "tests/privacy-retirement-resume.test.ts",
+        "tests/integration/portability-api.test.ts",
+        "tests/integration/portability-transfer-api.test.ts",
+        "tests/integration/transfer-runtime.test.ts"
+      ]
+    },
+    "released_migrations": {
+      "files": 46,
+      "mismatches": []
+    },
+    "new_migration": {
+      "path": "packages/db/migrations/0047-portability-runtime.sql",
+      "sha256": "870a2707ecbc66b5d1f9b6a13454fe2f38a2b09fa66338faa2d7f3e4d5adef89"
+    }
+  }
+}
