@@ -857,14 +857,15 @@ export class ConversationsService {
     return this.transaction(actor, async (tx, current) => {
       await this.conversation(tx, current, id);
       const result = (
-        await tx.query(
-          `SELECT EXISTS(SELECT 1 FROM typing_snapshots x WHERE x.conversation_id=$1 AND x.active AND x.expires_at>now()
+        await tx.query({
+          name: "osc.conversations.typing.v1",
+          text: `SELECT EXISTS(SELECT 1 FROM typing_snapshots x WHERE x.conversation_id=$1 AND x.active AND x.expires_at>now()
          AND (x.reader_kind<>$2 OR x.reader_id<>$3) AND ($4 OR (x.audience='public' AND x.reader_kind='member'))
          AND ((x.reader_kind='member' AND EXISTS(SELECT 1 FROM memberships m WHERE m.id=x.reader_id AND m.state='active'))
            OR (x.reader_kind='visitor' AND EXISTS(SELECT 1 FROM visitor_sessions s JOIN visitors v ON v.id=s.visitor_id AND v.site_id=s.site_id
              WHERE s.id=x.reader_id AND s.visitor_id=x.visitor_id AND s.revoked_at IS NULL AND s.expires_at>now()
              AND s.identity_version=x.identity_version AND v.identity_version=x.identity_version AND v.deleted_at IS NULL AND v.blocked_at IS NULL)))) AS peer`,
-          [
+          values: [
             id,
             current.kind,
             current.kind === "member"
@@ -872,7 +873,7 @@ export class ConversationsService {
               : current.sessionId,
             current.kind === "member",
           ],
-        )
+        })
       ).rows[0];
       return { peer: result.peer as boolean };
     });

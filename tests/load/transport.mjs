@@ -18,6 +18,9 @@ import { messageTiming } from "./timing.ts";
 import { coalescedRead } from "./coalesced-read.ts";
 const duration = Number(process.env.LOAD_SECONDS ?? 60),
   full = process.env.LOAD_PROFILE === "full";
+const profiling = process.env.LOAD_DIAGNOSTICS === "1";
+if (full && profiling)
+  throw new Error("SQL profiling is diagnostic-only, not full acceptance");
 if ((full && duration !== 1800) || (!full && (duration < 30 || duration > 180)))
   throw new Error("Use exact 1800s for full or 30..180s for smoke");
 const record = (value) => {
@@ -584,6 +587,7 @@ try {
     c.jobUrl,
     c.realtimeUrl,
   ]);
+  if (profiling) await root.query("CREATE EXTENSION pg_stat_statements");
   fixture = await seed(c, record);
   fixture.origin = c.widgetUrl;
   record({
@@ -677,6 +681,7 @@ try {
   });
   if (initialVisitor !== 1000 || initialStaff !== 50)
     throw new Error("Authenticated socket profile was not reached");
+  if (profiling) await root.query("SELECT pg_stat_statements_reset()");
   started = Date.now();
   record({
     stage: "measurement_started",
@@ -940,7 +945,28 @@ try {
     result.pass = false;
     result.failures.push("queue_backlog_at_drain");
   }
+  if (profiling) {
+    const statements = (
+      await root.query(
+        "SELECT r.rolname AS role,s.queryid::text,s.calls::text,s.plans::text,s.total_plan_time,s.total_exec_time,s.mean_plan_time,s.mean_exec_time,s.rows::text,s.shared_blks_hit::text,s.shared_blks_read::text,s.query FROM pg_stat_statements s JOIN pg_roles r ON r.oid=s.userid WHERE r.rolname IN ('osc_tenant','osc_auth','osc_realtime','osc_privacy','osc_job') AND s.query ~* '^\\s*(SELECT|WITH|INSERT|UPDATE|DELETE)' ORDER BY s.total_plan_time+s.total_exec_time DESC LIMIT 120",
+      )
+    ).rows;
+    writeFileSync(
+      "/reports/sql-profile.json",
+      JSON.stringify(
+        {
+          scope:
+            "diagnostic SQL planning/execution after startup; includes finite catch-up; not acceptance",
+          statements,
+        },
+        null,
+        2,
+      ),
+      { mode: 0o600 },
+    );
+  }
   const summary = {
+    sql_profiling: profiling,
     ...result,
     profile: full ? "full" : "smoke",
     source: JSON.parse(

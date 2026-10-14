@@ -1,0 +1,153 @@
+{
+  "scope": "diagnostic SQL planning/execution after startup; includes finite catch-up; not acceptance",
+  "source_commit": "99dfb5add1171f063ec290d7c4b3377cd5478fba",
+  "measurement_seconds": 60,
+  "profiling_enabled": true,
+  "acceptance_claimed": false,
+  "largest_planning_costs": [
+    {
+      "role": "osc_tenant",
+      "queryid": "-2180885807970184000",
+      "calls": "12902",
+      "plans": "12902",
+      "total_plan_time": 25027.100418999886,
+      "total_exec_time": 369.0451359999996,
+      "mean_plan_time": 1.9397845620058918,
+      "mean_exec_time": 0.02860371539296229,
+      "query_shape": "SELECT EXISTS(SELECT $5 FROM typing_snapshots x WHERE x.conversation_id=$1 AND x.active AND x.expires_at>now()\n         AND (x.reader_kind<>$2 OR x.reader_id<>$3) AND ($4 OR (x.audience=$6 AND x.reader_kind=$7))\n         AND ((x.reader_kind=$8 AND EXISTS(SELECT $9 FROM memberships m WHERE m.id=x.rea",
+      "query_sha256": "56a1c447bcff6496c85adba3fa54442e6169397a6b3ce69adf7a2e32f8cd40a3"
+    },
+    {
+      "role": "osc_auth",
+      "queryid": "-5227307930454911559",
+      "calls": "6515",
+      "plans": "6515",
+      "total_plan_time": 20408.745744999986,
+      "total_exec_time": 2137.717656999993,
+      "mean_plan_time": 3.132578011511902,
+      "mean_exec_time": 0.3281224339217197,
+      "query_shape": "SELECT * FROM auth_visitor_sessions WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now()",
+      "query_sha256": "02ae17caf95be0bbff426b4ea57666c82b1068b6666cf63896df8b420e674e47"
+    },
+    {
+      "role": "osc_tenant",
+      "queryid": "-8280788919611938232",
+      "calls": "46716",
+      "plans": "46714",
+      "total_plan_time": 16763.57428099997,
+      "total_exec_time": 12326.612578999986,
+      "mean_plan_time": 0.3588554669049983,
+      "mean_exec_time": 0.2638627574920793,
+      "query_shape": "SELECT v.* FROM visitors v JOIN sites s ON s.id=v.site_id AND s.workspace_id=v.workspace_id JOIN workspaces w ON w.id=v.workspace_id WHERE v.id=$1 AND v.site_id=$2 AND v.deleted_at IS NULL AND s.state='?' AND w.lifecycle='?'",
+      "query_sha256": "bd9881f745f9225b43676fb4e141f574941a69b603fae5d4bfd0e5e31a16affa"
+    },
+    {
+      "role": "osc_tenant",
+      "queryid": "552826095794882449",
+      "calls": "34809",
+      "plans": "34808",
+      "total_plan_time": 11815.481872999884,
+      "total_exec_time": 3135.3457030000022,
+      "mean_plan_time": 0.3394473073144084,
+      "mean_exec_time": 0.09007284618920357,
+      "query_shape": "SELECT v.deleted_at,s.state FROM visitors v JOIN sites s ON s.id=v.site_id WHERE v.id=$1",
+      "query_sha256": "c209eba58178eeb80401653fd4f1d24f3cb0dc9c2b67e6780635f3ae4028cb40"
+    },
+    {
+      "role": "osc_privacy",
+      "queryid": "-9095034099871089539",
+      "calls": "4443",
+      "plans": "3660",
+      "total_plan_time": 7495.302025000022,
+      "total_exec_time": 507.4992119999999,
+      "mean_plan_time": 2.047896728142082,
+      "mean_exec_time": 0.11422444564483461,
+      "query_shape": "SELECT p_workspace IS NOT DISTINCT FROM tenant_id()\n    AND EXISTS(SELECT $5 FROM conversations c JOIN visitors v ON v.id=c.visitor_id AND v.workspace_id=c.workspace_id JOIN sites st ON st.id=c.site_id AND st.workspace_id=c.workspace_id JOIN workspaces w ON w.id=c.workspace_id WHERE c.id=p_conversat",
+      "query_sha256": "5d8d5eceb2974a70da0df6951a9253eb1c757c30c6a79103b993418ffeb722c9"
+    },
+    {
+      "role": "osc_tenant",
+      "queryid": "-4867212882212442945",
+      "calls": "48883",
+      "plans": "48883",
+      "total_plan_time": 5984.150736999989,
+      "total_exec_time": 843.7422650000027,
+      "mean_plan_time": 0.12241782904076952,
+      "mean_exec_time": 0.01726044361025307,
+      "query_shape": "SELECT id FROM visitor_sessions WHERE id=$1 AND visitor_id=$2 AND revoked_at IS NULL AND expires_at>now()AND identity_version=$3",
+      "query_sha256": "70c3475151deb17fc7164db47baf687c1adbc6ad26219b9a362236e10e6c5357"
+    },
+    {
+      "role": "osc_tenant",
+      "queryid": "3709803087696852631",
+      "calls": "48883",
+      "plans": "48883",
+      "total_plan_time": 5840.693760999939,
+      "total_exec_time": 1586.171394999997,
+      "mean_plan_time": 0.11948312830636457,
+      "mean_exec_time": 0.03244832344577888,
+      "query_shape": "UPDATE visitor_sessions SET last_seen_at=now(),expires_at=LEAST(now()+interval$2,hard_expires_at)WHERE id=$1 AND last_seen_at<now()-interval$3",
+      "query_sha256": "ec411d9e1edaa2dee55840a8ae74b73b3f266489810702db2c3e078b41d36d4e"
+    },
+    {
+      "role": "osc_privacy",
+      "queryid": "-7047627885703382061",
+      "calls": "1270",
+      "plans": "1270",
+      "total_plan_time": 5332.405856000002,
+      "total_exec_time": 3115.201388,
+      "mean_plan_time": 4.198744768503939,
+      "mean_exec_time": 2.4529144787401616,
+      "query_shape": "SELECT privacy_message_visible(p_workspace,p_conversation,p_created,p_seq)\n AND NOT EXISTS(SELECT $5 FROM messages m JOIN privacy_jobs j ON j.workspace_id=m.workspace_id AND j.subject_kind=$6 AND j.subject_id=m.conversation_id\n WHERE m.workspace_id=p_workspace AND m.conversation_id=p_conversation AN",
+      "query_sha256": "1e1d0d340cca664647f60c926ac481925b51350273a3af046a58583f1e048ca2"
+    },
+    {
+      "role": "osc_tenant",
+      "queryid": "981315937789594677",
+      "calls": "34835",
+      "plans": "34834",
+      "total_plan_time": 4910.177850000002,
+      "total_exec_time": 1004.7035289999976,
+      "mean_plan_time": 0.1409593457541465,
+      "mean_exec_time": 0.02884178352231955,
+      "query_shape": "SELECT * FROM conversations WHERE id=$1",
+      "query_sha256": "0d40c7958b5c9244b82327c7cc0338b45304dd0e641e5f354ca15f5a42f95377"
+    },
+    {
+      "role": "osc_privacy",
+      "queryid": "4394105539068523950",
+      "calls": "768",
+      "plans": "768",
+      "total_plan_time": 1952.856108999999,
+      "total_exec_time": 34.57641,
+      "mean_plan_time": 2.5427813919270856,
+      "mean_exec_time": 0.0450213671875,
+      "query_shape": "SELECT p_workspace IS NOT DISTINCT FROM tenant_id()\n    AND (\n      p_execution = $8\n      OR (\n        p_conversation IS NOT NULL\n        AND EXISTS (\n          SELECT $9\n          FROM conversations c\n          JOIN visitors v ON v.id = c.visitor_id AND v.workspace_id = c.workspace_id\n          JO",
+      "query_sha256": "c332c720a8557fb2cdd527e863625fc7fffdb91076e33e01292eb597dec2eb09"
+    },
+    {
+      "role": "osc_tenant",
+      "queryid": "8294074070074500200",
+      "calls": "12902",
+      "plans": "12902",
+      "total_plan_time": 1114.7642319999973,
+      "total_exec_time": 28.85029299999983,
+      "mean_plan_time": 0.0864024362114402,
+      "mean_exec_time": 0.0022361101379631022,
+      "query_shape": "SELECT * FROM read_positions WHERE conversation_id=$1",
+      "query_sha256": "ca4a4e61295c4be43edec20729141bf303e664c55c7eee95be09141dee50efe3"
+    },
+    {
+      "role": "osc_auth",
+      "queryid": "-4715854870752741752",
+      "calls": "14594",
+      "plans": "14594",
+      "total_plan_time": 1061.8312900000046,
+      "total_exec_time": 2637.8345299999987,
+      "mean_plan_time": 0.07275807112511994,
+      "mean_exec_time": 0.18074787789502553,
+      "query_shape": "UPDATE auth_ws_leases SET expires_at=clock_timestamp()+interval$3 WHERE connection_id=$1 AND scope_hash=$2 AND expires_at>clock_timestamp() RETURNING connection_id",
+      "query_sha256": "1d7b8d637bf1e14848033bef790773d64fdc376ab982f830a80b2098b34914eb"
+    }
+  ]
+}

@@ -319,10 +319,11 @@ export class VisitorService {
     if (!token || token.length > 128)
       throw new DomainError(401, "INVALID_SESSION");
     const row = (
-      await this.auth.query(
-        "SELECT * FROM auth_visitor_sessions WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now()",
-        [this.hash(token)],
-      )
+      await this.auth.query({
+        name: "osc.visitor.authenticate.v1",
+        text: "SELECT * FROM auth_visitor_sessions WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now()",
+        values: [this.hash(token)],
+      })
     ).rows[0];
     if (!row) throw new DomainError(401, "INVALID_SESSION");
     return {

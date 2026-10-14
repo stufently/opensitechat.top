@@ -341,5 +341,37 @@
     "privacy_proof_ms": 850,
     "auth_period_ms": 4900,
     "load_acceptance": "pending"
+  },
+  "prepared_hot_queries": {
+    "focused": {
+      "argv": [
+        "bash",
+        "scripts/private-runtime.sh",
+        "node_modules/.bin/vitest",
+        "run",
+        "tests/integration/prepared-live-authority.test.ts",
+        "tests/integration/tenant-access.test.ts",
+        "tests/integration/visitor-identity.test.ts",
+        "tests/integration/visitor-blocked.test.ts",
+        "tests/integration/realtime-idle-poll.test.ts",
+        "tests/integration/privacy-realtime.test.ts",
+        "tests/integration/domain-proof.test.ts"
+      ],
+      "exit_code": 0,
+      "seconds": 49.07,
+      "summary": [
+        "Test Files  7 passed (7)",
+        "Tests  40 passed (40)",
+        "Duration  48.66s (tests 81%, import 16%, transform 3%)"
+      ]
+    },
+    "agy": {
+      "exit_code": 0,
+      "timed_out": false,
+      "seconds": 18.67,
+      "bytes": 1816
+    },
+    "diagnostic": "sql-planning-diagnostic.json",
+    "load_acceptance": "pending"
   }
 }
