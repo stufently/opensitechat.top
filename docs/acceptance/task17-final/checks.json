@@ -111,7 +111,11 @@
       "stderr_bytes": 0,
       "session_id": "a10cda20-c80a-430f-a00f-76ca470e075d"
     },
-    "load_acceptance": "pending"
+    "load_acceptance": {
+      "status": "passed_in_final_integrated_run",
+      "source_commit": "a939efd976036664831be0bdd734783318b083eb",
+      "evidence": "load-full-summary.json"
+    }
   },
   "idle_cursor_optimization": {
     "red": {
@@ -157,7 +161,11 @@
       "seconds": 18.87,
       "bytes": 2320
     },
-    "load_acceptance": "pending"
+    "load_acceptance": {
+      "status": "passed_in_final_integrated_run",
+      "source_commit": "a939efd976036664831be0bdd734783318b083eb",
+      "evidence": "load-full-summary.json"
+    }
   },
   "realtime_phase": {
     "phase_red": {
@@ -225,7 +233,11 @@
     },
     "privacy_proof_ms": 850,
     "auth_period_ms": 4900,
-    "load_acceptance": "pending"
+    "load_acceptance": {
+      "status": "passed_in_final_integrated_run",
+      "source_commit": "a939efd976036664831be0bdd734783318b083eb",
+      "evidence": "load-full-summary.json"
+    }
   },
   "prepared_hot_queries": {
     "focused": {
@@ -257,7 +269,11 @@
       "bytes": 1816
     },
     "diagnostic": "sql-planning-diagnostic.json",
-    "load_acceptance": "pending"
+    "load_acceptance": {
+      "status": "passed_in_final_integrated_run",
+      "source_commit": "a939efd976036664831be0bdd734783318b083eb",
+      "evidence": "load-full-summary.json"
+    }
   },
   "prepared_parent_queries": {
     "focused": {
@@ -306,7 +322,11 @@
       "seconds": 21.13,
       "bytes": 2947
     },
-    "load_acceptance": "pending"
+    "load_acceptance": {
+      "status": "passed_in_final_integrated_run",
+      "source_commit": "a939efd976036664831be0bdd734783318b083eb",
+      "evidence": "load-full-summary.json"
+    }
   },
   "operator_fallback": {
     "red": {
@@ -353,7 +373,11 @@
       "bytes": 3312
     },
     "actual_proxy_deployed": false,
-    "load_acceptance": "pending"
+    "load_acceptance": {
+      "status": "passed_in_final_integrated_run",
+      "source_commit": "a939efd976036664831be0bdd734783318b083eb",
+      "evidence": "load-full-summary.json"
+    }
   },
   "status": "local_release_acceptance_complete",
   "source_commit": "a939efd976036664831be0bdd734783318b083eb",
@@ -492,5 +516,21 @@
     "final_browser_resources_closed": true,
     "task_logged_stopped_load_containers_removed": 14,
     "foreign_resources_changed": false
+  },
+  "documentation_recheck_2026_10_15": {
+    "software_inputs_verified": 533,
+    "release_checksums_verified": true,
+    "repository_actions_enabled": true,
+    "grok": {
+      "exit_code": 0,
+      "seconds": 23.51,
+      "scope": "documentation consistency only",
+      "prompt_sha256": "db6d06ac72da69f2b5241051d8b2ca1760492dc7733de88a189b42c061d7ffd3",
+      "stdout_bytes": 1998,
+      "response_received": true,
+      "stop_reason": "end_turn",
+      "review": "../../reviews/2026-10-15-final-report-grok.md",
+      "application_code_approval": false
+    }
   }
 }

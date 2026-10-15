@@ -1,6 +1,6 @@
 # Local verification and release artifacts
 
-During project completion GitHub Actions is disabled at repository level. All checks run locally. At completion the owner has authorized re-enabling it. Automatic code pushes/PRs then run types, lint and build only; documentation-only changes skip CI. Full database/browser/S3/image jobs require `workflow_dispatch` with `full=true`. Per-ref concurrency cancels superseded runs. Release packaging is also manual and never deploys, tags or publishes a registry image.
+GitHub Actions was disabled during project acceptance; all acceptance checks ran locally. It was re-enabled after completion as authorized by the owner. Automatic code pushes/PRs run types, lint and build only; documentation-only changes skip CI. Full database/browser/S3/image jobs require `workflow_dispatch` with `full=true`. Per-ref concurrency cancels superseded runs. Release packaging is also manual and never deploys, tags or publishes a registry image.
 
 ```bash
 export TMPDIR=/var/tmp
