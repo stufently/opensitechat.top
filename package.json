@@ -45,7 +45,7 @@
     "fastify": "5.12.5",
     "i18next": "26.4.3",
     "lucide-react": "1.55.0",
-    "nodemailer": "10.1.0",
+    "nodemailer": "10.1.4",
     "pg": "8.23.1",
     "pg-boss": "12.37.1",
     "preact": "11.0.1",
