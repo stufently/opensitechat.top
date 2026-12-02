@@ -303,8 +303,8 @@ jobs:
             echo "runtime user is ${user}" >&2
             exit 1
           fi
-          docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' opensitechat:ci | rg -q -x 'TMPDIR=/var/tmp'
-          docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' operations:ci | rg -q -x 'TMPDIR=/var/tmp'
+          docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' opensitechat:ci | grep -Fx 'TMPDIR=/var/tmp' >/dev/null
+          docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' operations:ci | grep -Fx 'TMPDIR=/var/tmp' >/dev/null
           docker run --rm --network none --entrypoint node opensitechat:ci -e '
             const fs = require("node:fs");
             process.umask(0o077);
