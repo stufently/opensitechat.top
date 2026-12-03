@@ -760,6 +760,15 @@ const website = createServer((req, res) => {
           await client.query("SELECT set_config('app.workspace_id',$1,true)", [
             workspaceId,
           ]);
+          // Retention also locks the workspace before the conversation.
+          await client.query(
+            "UPDATE workspaces SET retention_days=1 WHERE id=$1",
+            [workspaceId],
+          );
+          await client.query(
+            "SELECT id FROM conversations WHERE id=$1 AND workspace_id=$2 FOR UPDATE",
+            [conversationId, workspaceId],
+          );
           const found = await client.query(
             `SELECT c.site_id, COALESCE(MAX(m.seq),0)::text AS last_seq, MIN(mem.id::text) AS membership_id
              FROM conversations c
@@ -780,20 +789,12 @@ const website = createServer((req, res) => {
             fail(res, 409, "History seed refused");
             return;
           }
-          await client.query(
-            "SELECT id FROM conversations WHERE id=$1 AND workspace_id=$2 FOR UPDATE",
-            [conversationId, workspaceId],
-          );
           // Register before inserts so a tick during the seed cannot purge the
           // 2019/2020 rows. Drop the id only when this request added it and rolls back.
           if (!controlledHistoryWorkspaces.has(workspaceId)) {
             controlledHistoryWorkspaces.add(workspaceId);
             admittedHistory = true;
           }
-          await client.query(
-            "UPDATE workspaces SET retention_days=1 WHERE id=$1",
-            [workspaceId],
-          );
           const ids = [randomUUID(), randomUUID(), randomUUID()];
           const inserted = await client.query(
             `INSERT INTO messages(id,workspace_id,site_id,conversation_id,seq,public_seq,sender_kind,sender_id,visibility,body,client_message_id,created_at)

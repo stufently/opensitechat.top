@@ -100,6 +100,9 @@ for (const locale of ["en", "ru"] as const)
     await expect(
       card.getByText(labels.published, { exact: true }),
     ).toBeVisible();
+    await expect(
+      card.getByRole("button", { name: labels.publish, exact: true }),
+    ).toHaveCount(0);
     await card
       .getByRole("button", { name: labels.unpublish, exact: true })
       .click();
