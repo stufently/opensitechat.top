@@ -7,3 +7,4 @@ allowBuilds:
 overrides:
   css-what: ^8.1.0
   node-html-parser: ^9.0.22
+  '@fastify/static>glob': ^15.0.14
