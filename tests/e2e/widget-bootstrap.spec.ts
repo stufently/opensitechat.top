@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Page,
+} from "@playwright/test";
 
 const headers = { origin: "http://localhost:6432" };
 async function fixture(request: APIRequestContext) {
@@ -381,6 +386,48 @@ test("failed initial history keeps Send blocked until the real retry completes",
   }
 });
 
+async function seedVisitor(
+  guest: APIRequestContext,
+  site_key: string,
+  body: string,
+) {
+  const session = await guest.post("/api/v1/widget/sessions", {
+    headers: { origin: "http://localhost:6433" },
+    data: { site_key },
+  });
+  expect(session.status()).toBe(201);
+  const created = await guest.post("/api/v1/widget/conversations", {
+    headers: {
+      ...headers,
+      authorization: `Bearer ${(await session.json()).token}`,
+      "idempotency-key": randomUUID(),
+    },
+    data: {
+      first_message: {
+        client_message_id: randomUUID(),
+        body,
+        attachment_ids: [],
+      },
+    },
+  });
+  expect(created.status()).toBe(201);
+  return (await created.json()).conversation;
+}
+
+async function sendViaWidget(page: Page, body: string) {
+  await page.goto("http://localhost:6433");
+  const widget = page.frameLocator('iframe[title="OpenSiteChat support"]');
+  await widget.getByRole("button", { name: "Chat with us" }).click();
+  await widget.getByRole("textbox", { name: "Write a message…" }).fill(body);
+  const created = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname === "/api/v1/widget/conversations",
+  );
+  await widget.getByRole("button", { name: "Send", exact: true }).click();
+  return (await (await created).json()).conversation;
+}
+
 test.describe
   .serial("fixture Owner capacity remains canonical across scenario boundaries", () => {
     let assigned: string[] = [];
@@ -391,29 +438,19 @@ test.describe
     }) => {
       const f = await fixture(request);
       assigned = [];
+      const { site_key } = await (
+        await request.get("http://localhost:6433/assertion")
+      ).json();
       const base = `/api/v1/workspaces/${f.workspace}/conversations`;
       for (let index = 0; index < 6; index++) {
         const context = await browser.newContext();
         try {
-          const page = await context.newPage();
-          await page.goto("http://localhost:6433");
-          const widget = page.frameLocator(
-            'iframe[title="OpenSiteChat support"]',
-          );
-          await widget.getByRole("button", { name: "Chat with us" }).click();
-          await widget
-            .getByRole("textbox", { name: "Write a message…" })
-            .fill(`Capacity visitor ${index} ${randomUUID()}`);
-          const created = page.waitForResponse(
-            (response) =>
-              response.request().method() === "POST" &&
-              new URL(response.url()).pathname ===
-                "/api/v1/widget/conversations",
-          );
-          await widget
-            .getByRole("button", { name: "Send", exact: true })
-            .click();
-          const conversation = (await (await created).json()).conversation;
+          const body = `Capacity visitor ${index} ${randomUUID()}`;
+          // Only the visitor at the limit and the one after cleanup need a real UI.
+          const conversation =
+            index < 5
+              ? await seedVisitor(context.request, site_key, body)
+              : await sendViaWidget(await context.newPage(), body);
           const beforeReply = await (
             await request.get(`${base}/${conversation.id}`)
           ).json();
@@ -486,19 +523,10 @@ test.describe
           ),
         ).toBe(true);
       }
-      await page.goto("http://localhost:6433");
-      const widget = page.frameLocator('iframe[title="OpenSiteChat support"]');
-      await widget.getByRole("button", { name: "Chat with us" }).click();
-      await widget
-        .getByRole("textbox", { name: "Write a message…" })
-        .fill(`After capacity boundary ${randomUUID()}`);
-      const created = page.waitForResponse(
-        (response) =>
-          response.request().method() === "POST" &&
-          new URL(response.url()).pathname === "/api/v1/widget/conversations",
+      const conversation = await sendViaWidget(
+        page,
+        `After capacity boundary ${randomUUID()}`,
       );
-      await widget.getByRole("button", { name: "Send", exact: true }).click();
-      const conversation = (await (await created).json()).conversation;
       const beforeReply = await (
         await request.get(`${base}/${conversation.id}`)
       ).json();
