@@ -1,17 +1,17 @@
 import { createHash, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { open, rm } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
-import { acquireOperationLock } from "../../../../scripts/operations/runtime.js";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Pool, type PoolClient } from "pg";
+import { Pool } from "pg";
 import { loadConfig } from "../../../../packages/contracts/src/config.js";
-import {
-  readOperationsState,
-  writeOperationsState,
-} from "../../../../packages/contracts/src/operations.js";
-import { schemaReady } from "../../../../packages/db/src/migrate.js";
+import { resumeOperations } from "../../../../scripts/operations/resume.js";
 import { buildApp } from "../app.js";
+
+export {
+  resumeOperations,
+  type TrustedReplayProof,
+} from "../../../../scripts/operations/resume.js";
 
 // Trusted local operator command only. There is deliberately no HTTP renewal.
 export async function renewSetupToken(pool: Pool, token: string) {
@@ -58,81 +58,6 @@ async function input(path?: string) {
     chunks.push(Buffer.from(chunk));
   }
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
-}
-
-export type TrustedReplayProof = {
-  ledger_id: string;
-  origin_id: string;
-  cursor: string;
-  digest: string;
-  pending_jobs: 0;
-};
-
-export async function resumeOperations(
-  pool: { connect(): Promise<PoolClient> },
-  path: string,
-  options: {
-    hostLockHeld?: boolean;
-    trustedReplay?: () => Promise<TrustedReplayProof>;
-    databaseClearance?: boolean;
-  } = {},
-): Promise<string> {
-  const hostLock = options.hostLockHeld
-    ? undefined
-    : await acquireOperationLock(dirname(path));
-  let client: PoolClient | undefined;
-  let locked = false;
-  try {
-    client = await pool.connect();
-    locked = (
-      await client.query("SELECT pg_try_advisory_lock(710090)AS acquired")
-    ).rows[0].acquired;
-    if (!locked) throw new Error("OPERATION_BUSY");
-    const state = await readOperationsState(path);
-    if (!state) throw new Error("INVALID_OPERATION_STATE");
-    if (state.kind === "restore") {
-      if (state.stage !== "verifying") throw new Error("HOST_REPLAY_REQUIRED");
-      if (options.trustedReplay) {
-        const proof = await options.trustedReplay();
-        if (
-          proof.pending_jobs !== 0 ||
-          typeof proof.ledger_id !== "string" ||
-          typeof proof.origin_id !== "string" ||
-          typeof proof.cursor !== "string" ||
-          !/^[0-9a-f]{64}$/i.test(proof.digest)
-        )
-          throw new Error("VERIFICATION_FAILED");
-      } else if (options.databaseClearance) {
-        let required: unknown;
-        try {
-          required = (
-            await client.query("SELECT privacy_requires_replay() AS required")
-          ).rows[0]?.required;
-        } catch {
-          throw new Error("VERIFICATION_FAILED");
-        }
-        if (required !== false) throw new Error("VERIFICATION_FAILED");
-      } else throw new Error("HOST_REPLAY_REQUIRED");
-    } else if (!(state.kind === "install" && state.stage === "awaiting_setup"))
-      throw new Error("INVALID_OPERATION_STATE");
-    if (
-      !(await schemaReady(client)) ||
-      !(await client.query("SELECT owner_id FROM installation WHERE id=1"))
-        .rows[0]?.owner_id
-    )
-      throw new Error("VERIFICATION_FAILED");
-    await writeOperationsState(path, {
-      ...state,
-      stage: "idle",
-      updated_at: new Date().toISOString(),
-    });
-    return state.operation_id;
-  } finally {
-    if (locked)
-      await client?.query("SELECT pg_advisory_unlock(710090)").catch(() => {});
-    client?.release();
-    await hostLock?.release();
-  }
 }
 
 async function main() {
