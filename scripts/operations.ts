@@ -39,7 +39,7 @@ import {
   type QuiescedRuntime,
 } from "./operations/privacy-operations.js";
 import type { OperationsState } from "../packages/contracts/src/operations.js";
-import { resumeOperations } from "../apps/api/src/cli/setup.js";
+import { resumeOperations } from "./operations/resume.js";
 export type OperationOptions = {
   runtime?: RuntimePort;
   signal?: AbortSignal;
