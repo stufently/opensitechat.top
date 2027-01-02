@@ -32,7 +32,12 @@ export function attachmentDatabase() {
     jobs,
     root,
     async start() {
-      await admin.query(`CREATE DATABASE ${escapeIdentifier(name)}`);
+      const template =
+        process.env.OSC_TEST_CLONE_SCHEMA === "1"
+          ? " TEMPLATE osc_test_template"
+          : "";
+      await admin.query(`CREATE DATABASE ${escapeIdentifier(name)}${template}`);
+      // Verify every migration checksum and refresh runtime roles on the clone.
       await migrate(config.migrationUrl, [
         config.tenantUrl,
         config.authUrl,
